@@ -17,6 +17,9 @@ FoamFile
 
 application     acousticWaveFoam;
 
+// uniformFixedGradientTPF (transducer); maps correctly in reconstructPar
+libs            (acousticBoundaryConditions);
+
 startFrom       startTime;
 
 startTime       0;
@@ -57,34 +60,6 @@ maxDeltaT       5e-6;
 functions
 {
 // #includeFunc mag(U)
-
-fieldMinMax
-{
-    // Mandatory entries (unmodifiable)
-    type        fieldMinMax;
-    libs        (fieldFunctionObjects);
-
-    // Mandatory entries (runtime modifiable)
-    mode        magnitude;
-    fields      (U p pr);
-
-    // Optional entries (runtime modifiable)
-    location    no;
-/*
-    // Optional (inherited) entries
-    writePrecision  8;
-    writeToFile     true;
-    useUserTime     true;
-    region          region0;
-    enabled         true;
-    log             true;
-    timeStart       0;
-    timeEnd         1000;
-    executeControl  timeStep;
-    executeInterval 1;
-    writeControl    timeStep;
-    writeInterval   1;*/
-}
 
 probes
 {

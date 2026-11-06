@@ -17,6 +17,9 @@ FoamFile
 
 application     acousticWaveFoam;
 
+// uniformFixedGradientTPF (transducer); maps correctly in reconstructPar
+libs            (acousticBoundaryConditions);
+
 startFrom       startTime;
 
 startTime       0;
@@ -56,98 +59,7 @@ maxDeltaT       5e-6;
 #include "FOforce"
 functions
 {
-    fieldAverage1
-    {
-        type            fieldAverage;
-        libs ( "libfieldFunctionObjects.so" );
-//        enabled         false;
-//		  cleanRestart		true;
-        writeControl   writeTime;
-//        outputControl   outputTime;
-//        outputInterval  1;
-        fields
-        (
-            U
-            {
-                mean        on;
-                prime2Mean  off;
-                base        time;
-            }
-
-            /*p_rgh
-            {
-                mean        on;
-                prime2Mean  on;
-                base        time;
-            }*/
-        );
-    }
-
-    ARFAverage
-    {
-        type            fieldAverage;
-        libs ( "libfieldFunctionObjects.so" );
-//        enabled         false;
-//                cleanRestart          true;
-        writeControl   writeTime;
-//        outputControl   outputTime;
-//        outputInterval  1;
-        fields
-        (
-            prT
-            {
-                mean            on;
-                prime2Mean      off;
-               base            time;
-               windowType      approximate;
-                window          #eval{5/25250};
-                //windowName      movingAverageWindow;
-                allowRestart    no;
-            }
-
-            momFluxT
-            {
-                mean            on;
-                prime2Mean      off;
-                base            time;
-                windowType      approximate;
-                window          #eval{5/25250};
-                //windowName      movingAverageWindow;
-                allowRestart    no;
-            }
-
-        );
-    }
-
 // #includeFunc mag(U)
-
-fieldMinMax
-{
-    // Mandatory entries (unmodifiable)
-    type        fieldMinMax;
-    libs        (fieldFunctionObjects);
-
-    // Mandatory entries (runtime modifiable)
-    mode        magnitude;
-    fields      (U p pr);
-
-    // Optional entries (runtime modifiable)
-    location    no;
-/*
-    // Optional (inherited) entries
-    writePrecision  8;
-    writeToFile     true;
-    useUserTime     true;
-    region          region0;
-    enabled         true;
-    log             true;
-    timeStart       0;
-    timeEnd         1000;
-    executeControl  timeStep;
-    executeInterval 1;
-    writeControl    timeStep;
-    writeInterval   1;*/
-}
 
 probes
 {

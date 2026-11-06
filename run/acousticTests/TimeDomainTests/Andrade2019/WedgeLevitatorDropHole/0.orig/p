@@ -30,7 +30,7 @@ boundaryField
 
     transducer1
     {
-             type            uniformFixedGradient;
+             type            uniformFixedGradientTPF;
              uniformGradient     cosine;
              uniformGradientCoeffs
           {

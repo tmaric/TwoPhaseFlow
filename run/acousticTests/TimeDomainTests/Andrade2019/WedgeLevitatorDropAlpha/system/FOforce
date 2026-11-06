@@ -35,7 +35,7 @@ functions
             label   patchID = mesh().boundaryMesh().findPatchID("reflector1");
 	        const auto& Sfrefl = mesh().Sf().boundaryField()[patchID];
             vectorField Frefl = pr.boundaryField()[patchID]*Sfrefl + (momFlux.boundaryField()[patchID]&Sfrefl);
-            vector   sumFrefl = 180*sum(Frefl);
+            vector   sumFrefl = 180*gSum(Frefl);
             // Info<< "##Sum of kinetic_energy = " << SumKinE << endl;
 
             if (Pstream::master())
