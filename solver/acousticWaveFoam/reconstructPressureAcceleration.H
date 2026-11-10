@@ -107,5 +107,32 @@ Foam::tmp<Foam::volVectorField> reconstructPressureAcceleration
     // 2D meshes, as in fvc::reconstruct.
     tacceleration.ref().primitiveFieldRef() = inv(normalSum) & fluxSum;
 
+    // Boundary values: the tangential part of the cell value and the normal
+    // part of the face flux, as the corrected Gauss gradient of the
+    // frequency solver sets them. Integrated in time they give the wall
+    // velocity, which keeps its tangential (slip) part, so that radiation
+    // quantities on walls contain the kinetic term. Coupled and constraint
+    // patches are evaluated by their own patch fields.
+    volVectorField::Boundary& accelerationBf =
+        tacceleration.ref().boundaryFieldRef();
+    forAll(mesh.boundary(), patchi)
+    {
+        const fvPatch& patch = mesh.boundary()[patchi];
+        if (patch.coupled() || polyPatch::constraintType(patch.type()))
+        {
+            continue;
+        }
+
+        const vectorField nHat(patch.nf());
+        const vectorField cellValue
+        (
+            tacceleration().primitiveField(),
+            patch.faceCells()
+        );
+        accelerationBf[patchi] ==
+            cellValue - nHat*(nHat & cellValue)
+          + nHat*faceFlux.boundaryField()[patchi]/patch.magSf();
+    }
+
     return tacceleration;
 }

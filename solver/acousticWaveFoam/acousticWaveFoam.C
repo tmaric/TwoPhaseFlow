@@ -222,6 +222,12 @@ int main(int argc, char *argv[])
             }
         }
 
+        const tmp<volVectorField> tPressureAcceleration
+        (
+            reconstructedPressureAcceleration(p)
+        );
+        const volVectorField& pressureAcceleration = tPressureAcceleration();
+
         if (blockCoupledTimeIntegration)
         {
             solve
@@ -235,7 +241,7 @@ int main(int argc, char *argv[])
                 )
              ==
                 - timeIntegrationTheta
-                 *rho*reconstructedPressureAcceleration(p)
+                 *rho*pressureAcceleration
                 - (1.0 - timeIntegrationTheta)
                  *rho*previousPressureAcceleration()
                 - (1.0 - timeIntegrationTheta)
@@ -261,7 +267,7 @@ int main(int argc, char *argv[])
                 )
              ==
                 - timeIntegrationTheta
-                 *rho*reconstructedPressureAcceleration(p)
+                 *rho*pressureAcceleration
                 - (1.0 - timeIntegrationTheta)
                  *rho*previousPressureAcceleration()
                 - (1.0 - timeIntegrationTheta)
@@ -275,9 +281,54 @@ int main(int argc, char *argv[])
                 fvm::ddt(rho, U)
               + fvm::Sp(rho*physicalAcousticDampingRate, U)
              ==
-                -rho*reconstructedPressureAcceleration(p)
+                -rho*pressureAcceleration
             );
         }
+
+        // Boundary values of U: the same update as the cells, driven by the
+        // boundary values of the pressure acceleration. U is a calculated
+        // field, so its solve leaves them unchanged; without this they stay
+        // zero and the wall values of pr and momFlux lose the velocity.
+        {
+            const scalar theta =
+                (
+                    blockCoupledTimeIntegration
+                 || timeIntegrationMethod == "thetaNewmark"
+                )
+              ? timeIntegrationTheta
+              : 1.0;
+            const scalar dt = runTime.deltaTValue();
+            volVectorField::Boundary& Ubf = U.boundaryFieldRef();
+            forAll(Ubf, patchi)
+            {
+                const fvPatch& patch = mesh.boundary()[patchi];
+                if (patch.coupled() || polyPatch::constraintType(patch.type()))
+                {
+                    continue;
+                }
+
+                const scalarField& gamma =
+                    physicalAcousticDampingRate.boundaryField()[patchi];
+                vectorField drive
+                (
+                    theta*pressureAcceleration.boundaryField()[patchi]
+                );
+                if (theta < 1)
+                {
+                    drive +=
+                        (1 - theta)
+                       *previousPressureAcceleration().boundaryField()[patchi];
+                }
+                Ubf[patchi] ==
+                    (
+                        (1 - (1 - theta)*dt*gamma)
+                       *U.oldTime().boundaryField()[patchi]
+                      - dt*drive
+                    )
+                   /(1 + theta*dt*gamma);
+            }
+        }
+
         prT ==
             0.5*compressibility*sqr(p)
            - 0.5*rho*magSqr(U);
