@@ -35,7 +35,9 @@ functions
             label   patchID = mesh().boundaryMesh().findPatchID("reflector1");
 	        const auto& Sfrefl = mesh().Sf().boundaryField()[patchID];
             vectorField Frefl = pr.boundaryField()[patchID]*Sfrefl + (momFlux.boundaryField()[patchID]&Sfrefl);
-            vector   sumFrefl = 180*gSum(Frefl);
+            // Full axisymmetric force: the wedge of WEDGE_DEG = 1 degree
+            // (caseParams.sh) is one 360th of the circle.
+            vector   sumFrefl = 360*gSum(Frefl);
             // Info<< "##Sum of kinetic_energy = " << SumKinE << endl;
 
             if (Pstream::master())
