@@ -34,11 +34,12 @@ class acousticInterface
     struct FaceData
     {
         label face=-1, owner=-1, neighbour=-1, neighbourGlobal=-1;
+        scalar fraction=0;
         std::vector<Candidate> candidates;
     };
     const fvMesh& mesh_;
     const globalIndex& global_;
-    word areaName_, fluxName_;
+    word areaName_, fluxName_, reaction_, fallback_;
     bool diagnostics_;
     label maxRings_;
     scalar svdTol_, maxCondition_, pureTol_=1e-8;
@@ -47,7 +48,11 @@ class acousticInterface
     std::vector<FaceOperator> operators_;
     vectorField basis_;
     labelList neighbourGlobal_;
+    // Liquid and gas volumes moved into (positive) or out of each cell by the
+    // mixed-cell reaction merge
+    scalarField liquidShift_, gasShift_;
     void exchangeCells(const labelList&);
+    void mergeReaction(scalar rhoL,scalar rhoG);
     void computeGeometricAreas(volScalarField&,surfaceScalarField&,cutFaceAdvect&);
     void shareOperators();
 public:
@@ -58,6 +63,10 @@ public:
     void computeAreas(volScalarField&,surfaceScalarField&,const surfaceScalarField&,cutFaceAdvect&);
     void build(const volTensorField& sigma,scalar rhoL,scalar rhoG);
     void mask(surfaceScalarField&) const;
+    tmp<volScalarField> reactionCompressibility
+    (
+        const volScalarField& kappa,scalar kappaL,scalar kappaG
+    ) const;
     void write(const surfaceScalarField&,const volScalarField&,const volScalarField&) const;
 };
 }}

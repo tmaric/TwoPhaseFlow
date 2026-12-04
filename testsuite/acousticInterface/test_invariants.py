@@ -24,7 +24,9 @@ def test_compiled_local_geometry_and_transmission(prepared):
     ("{ areaFraction typo; }","Unknown acousticInterface"),
     ("{ flux typo; }","Unknown acousticInterface"),
     ("{ plicTransmissionCoeffs { maxStencilRings 0; } }","Invalid plicTransmissionCoeffs"),
-    ("{ plicTransmissionCoeffs { svdRelativeTolerance 0; } }","Invalid plicTransmissionCoeffs")])
+    ("{ plicTransmissionCoeffs { svdRelativeTolerance 0; } }","Invalid plicTransmissionCoeffs"),
+    ("{ plicTransmissionCoeffs { mixedCellReaction typo; } }","Invalid plicTransmissionCoeffs"),
+    ("{ plicTransmissionCoeffs { fallback typo; } }","Invalid plicTransmissionCoeffs")])
 def test_invalid_configuration(prepared,tmp_path,settings,expected):
     case=clone(prepared,tmp_path)
     run(["foamDictionary","system/fvSchemes","-entry","acousticInterface","-set",settings],case,"log.configure")
@@ -86,17 +88,29 @@ def read_petsc_matrix(path):
     indptr=np.r_[0,np.cumsum(lengths)]
     return csr_matrix((data,indices,indptr),shape=(rows,cols))
 
-def test_actual_petsc_1d_matrix(prepared,tmp_path,monkeypatch):
+@pytest.mark.parametrize("mode",["cell","merge"])
+def test_actual_petsc_1d_matrix(prepared,tmp_path,monkeypatch,mode):
     case=clone(prepared,tmp_path);configure(case,"transmission")
+    run(["foamDictionary","system/fvSchemes","-entry",
+         "acousticInterface/plicTransmissionCoeffs/mixedCellReaction","-set",mode],
+        case,"log.reaction")
     monkeypatch.setenv("PETSC_OPTIONS","-ksp_view_mat binary:matrix.dat")
     solve(case,"acousticHelmholtzFoam",1)
     matrix=read_petsc_matrix(case/"matrix.dat").toarray()[1::2,1::2]
     n=32;h=.14/n;area=4e-6
     alpha=field(case/"0/alpha.water",n);rho=alpha*1000+(1-alpha)*1.2
     kappa=alpha/(1000*1500**2)+(1-alpha)/(1.2*343**2)
-    diffusion=-matrix/rho[:,None]+np.diag(area*h*(2*np.pi*20000)**2*kappa)
-    # Build the same operator independently from geometric path resistances.
     x=(np.arange(n)+.5)*h;xi=.07+.25*h
+    # mixedCellReaction merge: the gas part of the liquid-centred mixed cell
+    # is assembled in its gas-centred left neighbour.
+    reaction=area*h*kappa
+    mixed=np.flatnonzero((alpha>1e-8)&(alpha<1-1e-8))
+    assert len(mixed)==1 and x[mixed[0]]>xi
+    if mode=="merge":
+        moved=area*h*(1-alpha[mixed[0]])/(1.2*343**2)
+        reaction[mixed[0]]-=moved;reaction[mixed[0]-1]+=moved
+    diffusion=-matrix/rho[:,None]+np.diag((2*np.pi*20000)**2*reaction)
+    # Build the same operator independently from geometric path resistances.
     liquid=np.maximum(0,x[1:]-np.maximum(x[:-1],xi))
     gas=h-liquid
     g=area/(gas*1.2+liquid*1000)

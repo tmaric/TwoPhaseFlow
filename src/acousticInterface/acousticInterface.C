@@ -49,7 +49,7 @@ bool finiteVector(const vector& v)
 acousticInterface::acousticInterface(const fvMesh& mesh,const globalIndex& global)
 :
     mesh_(mesh),global_(global),areaName_("legacy"),fluxName_("legacy"),
-    diagnostics_(false),maxRings_(3),svdTol_(1e-12),maxCondition_(1e10)
+    reaction_("cell"),fallback_("none"),diagnostics_(false),maxRings_(3),svdTol_(1e-12),maxCondition_(1e10)
 {
     const dictionary& schemes=mesh.schemesDict();
     if (schemes.found("acousticInterface"))
@@ -64,6 +64,8 @@ acousticInterface::acousticInterface(const fvMesh& mesh,const globalIndex& globa
             maxRings_=c.lookupOrDefault<label>("maxStencilRings",3);
             svdTol_=c.lookupOrDefault<scalar>("svdRelativeTolerance",1e-12);
             maxCondition_=c.lookupOrDefault<scalar>("maxConditionNumber",1e10);
+            reaction_=c.lookupOrDefault<word>("mixedCellReaction","cell");
+            fallback_=c.lookupOrDefault<word>("fallback","none");
         }
     }
     if ((areaName_!="legacy" && areaName_!="plicAverage")
@@ -75,12 +77,17 @@ acousticInterface::acousticInterface(const fvMesh& mesh,const globalIndex& globa
             << " Supported combinations: legacy/legacy, plicAverage/legacy,"
             << " plicAverage/plicTransmission." << exit(FatalError);
     if (maxRings_<1 || !(svdTol_>0 && svdTol_<1)
-        || !(maxCondition_>=1 && std::isfinite(maxCondition_)))
+        || !(maxCondition_>=1 && std::isfinite(maxCondition_))
+        || (reaction_!="cell" && reaction_!="merge")
+        || (fallback_!="none" && fallback_!="legacy"))
         FatalErrorInFunction << "Invalid plicTransmissionCoeffs" << exit(FatalError);
     Info<< "acousticInterface: areaFraction=" << areaName_ << " flux=" << fluxName_
         << " writeDiagnostics=" << diagnostics_ << " maxStencilRings=" << maxRings_
         << " svdRelativeTolerance=" << svdTol_
-        << " maxConditionNumber=" << maxCondition_ << nl;
+        << " maxConditionNumber=" << maxCondition_;
+    if (transmission())
+        Info<< " mixedCellReaction=" << reaction_ << " fallback=" << fallback_;
+    Info<< nl;
     if (areaName_!="legacy")
     {
         forAll(mesh.boundaryMesh(),p)
@@ -241,6 +248,7 @@ void acousticInterface::computeGeometricAreas
         else value=a.alpha>=1-pureTol_ ? 1:0;
         if(f<ni) af[f]=value;
         else af.boundaryFieldRef()[patch][f-mesh_.boundaryMesh()[patch].start()]=value;
+        fd.fraction=value;
         if(!fd.candidates.empty()) faces_.emplace(f,std::move(fd));
     }
     // Both neighbouring planes were exchanged; both copies now compute the
@@ -332,20 +340,26 @@ void acousticInterface::build(const volTensorField& sigma,scalar rhoL,scalar rho
     }
     std::set<label> wanted;
     std::map<label,std::vector<std::set<label>>> stencils;
+    // With fallback legacy, interface faces on physical patches keep their
+    // boundary condition, and faces next to the PML or without a valid fit
+    // keep the legacy flux (they get no operator and are not masked).
+    const bool fallback=fallback_=="legacy";
     label badBoundary=0;
     for(const auto& entry:faces_)
     {
         const FaceData& f=entry.second;
         if(f.neighbourGlobal<0)
         {
-            Pout<< "Interface meets physical patch at face " << f.face
-                << " centre " << mesh_.faceCentres()[f.face] << nl;
+            if(!fallback)
+                Pout<< "Interface meets physical patch at face " << f.face
+                    << " centre " << mesh_.faceCentres()[f.face] << nl;
             ++badBoundary; continue;
         }
         stencils[f.face].push_back({global_.toGlobal(f.owner),f.neighbourGlobal});
         wanted.insert(f.neighbourGlobal);
     }
-    if(returnReduce(badBoundary,sumOp<label>()))
+    reduce(badBoundary,sumOp<label>());
+    if(badBoundary && !fallback)
         FatalErrorInFunction << "plicTransmission does not support interface contact with "
             << "nonsymmetry physical boundaries" << exit(FatalError);
     exchangeCells(asList(wanted));
@@ -375,7 +389,7 @@ void acousticInterface::build(const volTensorField& sigma,scalar rhoL,scalar rho
         if(f.neighbour<0 && og>ng) continue; // one builder per processor face
         if(cells_.at(og).pml>SMALL || cells_.at(ng).pml>SMALL)
         {
-            Pout<< "Interface/PML overlap at face " << f.face << nl;
+            if(!fallback) Pout<< "Interface/PML overlap at face " << f.face << nl;
             ++invalid; continue;
         }
         bool success=false;
@@ -411,7 +425,8 @@ void acousticInterface::build(const volTensorField& sigma,scalar rhoL,scalar rho
                 maxUsed=max(maxUsed,ring); worst=max(worst,condition);
             }
         }
-        if(!success)
+        if(!success && fallback) ++invalid;
+        else if(!success)
         {
             Pout<< "No valid transmission fit for face " << f.face << " centre "
                 << mesh_.faceCentres()[f.face] << " after " << maxRings_ << " rings"
@@ -423,14 +438,140 @@ void acousticInterface::build(const volTensorField& sigma,scalar rhoL,scalar rho
             ++invalid;
         }
     }
-    if(returnReduce(invalid,sumOp<label>()))
+    reduce(invalid,sumOp<label>());
+    if(invalid && !fallback)
         FatalErrorInFunction << "Cannot construct plicTransmission operator; no legacy fallback."
             << exit(FatalError);
     shareOperators();
     reduce(maxUsed,maxOp<label>()); reduce(worst,maxOp<scalar>());
     Info<< "PLIC transmission: faces=" << returnReduce(label(operators_.size()),sumOp<label>())
-        << " maxRingsUsed=" << maxUsed << " maxCondition=" << worst
-        << " (processor faces counted on both ranks)" << nl;
+        << " maxRingsUsed=" << maxUsed << " maxCondition=" << worst;
+    if(fallback)
+        Info<< " legacyFaces=" << invalid << " boundaryFaces=" << badBoundary;
+    Info<< " (processor faces counted on both ranks)" << nl;
+    liquidShift_.clear(); gasShift_.clear();
+    if(reaction_=="merge") mergeReaction(rhoL,rhoG);
+}
+
+// The transmission flux connects cell centres through the interface. The part
+// of a mixed cell lying in the other phase than its centre (the pocket) is at
+// about the interface pressure. Continuity of grad(P)/rho across the interface
+// makes the pressure of a cell centre at distance d from it differ by rho*d
+// times the normal flux. The pocket is divided among the cell faces by its area
+// on each; the share on a face to a neighbour centred in the pocket's phase is
+// assigned to that neighbour when rho_centre*d_centre > rho_pocket*d_neighbour,
+// d_neighbour being the distance of the neighbour centre from the face, and
+// the other shares stay in the cell. This moves gas pockets of liquid-centred
+// cells, whose lumping on the liquid centre adds a spurious resonance, and
+// keeps liquid pockets of gas-centred cells.
+void acousticInterface::mergeReaction(scalar rhoL,scalar rhoG)
+{
+    const label n=mesh_.nCells();
+    liquidShift_.setSize(n,Zero); gasShift_.setSize(n,Zero);
+    auto mixed=[this](const CellData& c)
+    {
+        return mag(c.normal)>VSMALL && c.alpha>pureTol_ && c.alpha<1-pureTol_;
+    };
+    auto liquidCentre=[&mixed](const CellData& c)
+    {
+        return mixed(c) ? ((c.centre-c.planeCentre)&c.normal)>=0 : c.alpha>=0.5;
+    };
+    std::map<label,Vector2D<scalar>> remote;
+    label nMixed=0, kept=0;
+    scalar moved=0, pockets=0;
+    forAll(mesh_.cells(),i)
+    {
+        const CellData& c=cells_.at(global_.toGlobal(i));
+        if(!mixed(c) || c.pml>SMALL) continue;
+        ++nMixed;
+        const bool liquid=liquidCentre(c);
+        const scalar pocket=mesh_.V()[i]*(liquid ? 1-c.alpha:c.alpha);
+        pockets+=pocket;
+        const scalar centreError=
+            (liquid ? rhoL:rhoG)*mag((c.centre-c.planeCentre)&c.normal);
+        DynamicList<label> targets;
+        DynamicList<scalar> weights;
+        scalar total=0;
+        for(const label f:mesh_.cells()[i])
+        {
+            const auto it=faces_.find(f);
+            if(it==faces_.end() || it->second.neighbourGlobal<0) continue;
+            const FaceData& fd=it->second;
+            const label other=fd.owner==i ? fd.neighbourGlobal:global_.toGlobal(fd.owner);
+            const vector& sf=mesh_.faceAreas()[f];
+            const scalar w=mag(sf)*(liquid ? 1-fd.fraction:fd.fraction);
+            if(w<=0) continue;
+            total+=w;
+            if(liquidCentre(cells_.at(other))==liquid || cells_.at(other).pml>SMALL) continue;
+            const scalar neighbourError=(liquid ? rhoG:rhoL)
+               *mag((cells_.at(other).centre-mesh_.faceCentres()[f])&sf)/mag(sf);
+            if(centreError>neighbourError) { targets.append(other); weights.append(w); }
+        }
+        if(targets.empty()) { ++kept; continue; }
+        scalarField& shift=liquid ? gasShift_:liquidShift_;
+        forAll(targets,k)
+        {
+            const scalar v=pocket*weights[k]/total;
+            shift[i]-=v; moved+=v;
+            if(global_.isLocal(targets[k])) shift[global_.toLocal(targets[k])]+=v;
+            else
+            {
+                Vector2D<scalar>& r=
+                    remote.emplace(targets[k],Vector2D<scalar>(Zero)).first->second;
+                (liquid ? r.y():r.x())+=v;
+            }
+        }
+    }
+    if(Pstream::parRun())
+    {
+        List<DynamicList<label>> ids(Pstream::nProcs());
+        List<DynamicList<Vector2D<scalar>>> volumes(Pstream::nProcs());
+        for(const auto& entry:remote)
+        {
+            const label p=global_.whichProcID(entry.first);
+            ids[p].append(entry.first); volumes[p].append(entry.second);
+        }
+        PstreamBuffers buffers(Pstream::commsTypes::nonBlocking);
+        forAll(ids,p) if(p!=Pstream::myProcNo() && !ids[p].empty())
+            { UOPstream os(p,buffers); os<<ids[p]<<volumes[p]; }
+        buffers.finishedSends();
+        forAll(ids,p) if(p!=Pstream::myProcNo() && buffers.recvDataCount(p))
+        {
+            labelList received; List<Vector2D<scalar>> v;
+            UIPstream is(p,buffers); is>>received>>v;
+            forAll(received,k)
+            {
+                if(!global_.isLocal(received[k]))
+                    FatalErrorInFunction << "Reaction merge routed to wrong rank" << exit(FatalError);
+                liquidShift_[global_.toLocal(received[k])]+=v[k].x();
+                gasShift_[global_.toLocal(received[k])]+=v[k].y();
+            }
+        }
+    }
+    Info<< "PLIC reaction merge: mixedCells=" << returnReduce(nMixed,sumOp<label>())
+        << " kept=" << returnReduce(kept,sumOp<label>())
+        << " movedVolume=" << returnReduce(moved,sumOp<scalar>())
+        << " pocketVolume=" << returnReduce(pockets,sumOp<scalar>()) << nl;
+}
+
+tmp<volScalarField> acousticInterface::reactionCompressibility
+(
+    const volScalarField& kappa,scalar kappaL,scalar kappaG
+) const
+{
+    tmp<volScalarField> tk
+    (
+        new volScalarField
+        (
+            IOobject(kappa.name()+"Reaction",kappa.instance(),mesh_,
+                IOobject::NO_READ,IOobject::NO_WRITE,IOobject::NO_REGISTER),
+            kappa
+        )
+    );
+    if(liquidShift_.size()==mesh_.nCells())
+        tk.ref().primitiveFieldRef()+=
+            (kappaL*liquidShift_+kappaG*gasShift_)/mesh_.V().field();
+    return tk;
 }
 
 void acousticInterface::shareOperators()

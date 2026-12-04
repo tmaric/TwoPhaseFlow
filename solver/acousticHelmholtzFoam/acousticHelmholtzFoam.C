@@ -100,7 +100,11 @@ int main(int argc, char *argv[])
     rho = alpha1*rhol + (1 - alpha1)*rhog;
     compressibility = alpha1*kl + (1 - alpha1)*kg;
     invRhof = 1/(alphaf*rhol + (1 - alphaf)*rhog);
-    k2 = sqr(twoPi()*f)*rho*compressibility;
+    // With plicTransmission and mixedCellReaction merge, the off-centre phase
+    // of mixed cells acts on neighbours centred in that phase
+    k2 =
+        sqr(twoPi()*f)*rho
+       *interfaceModel.reactionCompressibility(compressibility, kl.value(), kg.value());
     // Zeroing this coefficient removes both the old implicit face term and
     // its explicit nonorthogonal correction on replaced faces.
     interfaceModel.mask(invRhof);

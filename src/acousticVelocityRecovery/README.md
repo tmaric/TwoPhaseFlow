@@ -28,6 +28,11 @@ of the interface reconstruction. With `flux plicTransmission` the Gauss
 gradient is kept, because those interface faces carry their flux in a
 separate operator. The pressure solution is not affected by the choice.
 
+`interFALFlow` reads the same option and uses the same algorithm. There the
+velocity enters `pr` and `momFlux`, the acoustic forcing of the flow, so the
+choice changes the coupled dynamics. The recovered cells are reselected at
+every acoustic solve because the interface moves.
+
 Boundary values: on non-coupled patches the cell value is extrapolated and its
 normal component is replaced by the face flux, as `fvc::grad` does with the
 face gradient.

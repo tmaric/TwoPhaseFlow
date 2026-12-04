@@ -12,6 +12,9 @@ EXE_INC = \
     -I$(LIB_SRC)/sampling/lnInclude \
     -I../../src/VoF/lnInclude \
     -I../../src/surfaceForces/lnInclude \
+    -I../../src/acousticInterface/lnInclude \
+    -I../../src/acousticVelocityRecovery \
+    -I../acousticHelmholtzFoam \
     -I$(PETSC_DIR)/include \
     -I$(PETSC_DIR)/$(PETSC_ARCH)/include \
     -I/usr/lib/x86_64-linux-gnu/openmpi/include
@@ -27,6 +30,7 @@ EXE_LIBS = \
     -lsampling \
     -lwaveModels \
     -L$(FOAM_USER_LIBBIN) \
+    -lacousticInterface \
     -lVoF \
     -lsurfaceForces \
     -L$(PETSC_DIR)/$(PETSC_ARCH)/lib \

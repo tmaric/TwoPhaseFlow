@@ -25,6 +25,11 @@ acousticInterface
 
 Copyable snippets for all three combinations are under `examples/`.
 
+`interFALFlow` reads the same dictionary. Because the interface moves, it
+recomputes the areas and, with `plicTransmission`, the operators at every
+acoustic solve; its PETSc system is rebuilt only when the operator stencil
+changes.
+
 The velocity written by the solver is recovered from the face fluxes in
 interface cells; see [the velocity recovery](../acousticVelocityRecovery/README.md).
 With `flux plicTransmission` the Gauss gradient is kept.
@@ -84,7 +89,8 @@ ranks.
 
 This opt-in prototype is retained for research and is excluded from the submission
 configuration. To reproduce it, use `examples/transmission`; the numerical controls
-are `maxStencilRings 3`, `svdRelativeTolerance 1e-12`, and `maxConditionNumber 1e10`.
+are `maxStencilRings 3`, `svdRelativeTolerance 1e-12`, `maxConditionNumber 1e10`,
+`mixedCellReaction cell` and `fallback none`.
 
 
 For each candidate plane, pressure is reconstructed as
@@ -112,9 +118,29 @@ The same real coefficients enter both pressure-component diagonal blocks.
 
 The original physical Laplacian coefficient is zeroed on replaced faces.
 This removes its implicit term and explicit nonorthogonal source there.
-PML coupling, reaction quadrature, density mixing and existing velocity/force
-postprocessing are unchanged. Geometry and reconstruction weights are cached
-for the fixed mesh.
+PML coupling, density mixing and existing velocity/force postprocessing are
+unchanged. Geometry and reconstruction weights are cached for the fixed mesh.
+
+### Mixed-cell reaction
+
+The compressibility term is lumped at cell centres. In a mixed cell, the part
+lying in the other phase than the cell centre (the pocket) is at about the
+interface pressure, whereas the centre pressure differs from it by
+`rho_centre*d_centre` times the normal flux, `d_centre` being the distance of
+the centre from the PLIC plane. The pocket is divided among the cell faces by
+its area on each. With `mixedCellReaction merge` the share on a face
+to a neighbour centred in the pocket's phase is assembled in that neighbour's
+diagonal when `rho_centre*d_centre > rho_pocket*d_neighbour`, `d_neighbour`
+being the distance of the neighbour centre from the face; the other shares
+stay in the cell. At a gas-liquid interface this moves the gas pockets of
+liquid-centred cells and keeps liquid pockets of gas-centred cells. Lumping a
+gas pocket at a liquid centre couples a large compressibility to the gas only
+through the dense liquid path and produces a spurious resonance at coarse
+resolution. Processor neighbours receive their share by exchange; the matrix
+stencil is unchanged. The default `mixedCellReaction cell` keeps the original
+lumping, as used for the results in `testsuite/acousticInterface/VERIFICATION.md`.
+`merge` removes the large error of the quarter-cell layered test described
+below, but it does not improve the curved-interface sphere tests.
 
 ### Supported geometry and limitations
 
@@ -124,17 +150,22 @@ boundary treatment. Mixed-cell support must stay away from nonsymmetry
 physical boundaries and nonzero PML coefficients. Moving meshes and new-mode
 cyclic/AMI/overset configurations are rejected.
 
-A rank-deficient or excessively ill-conditioned fit is an error. There is no
-automatic substitution of the legacy method.
+A rank-deficient or excessively ill-conditioned fit is an error, as are
+interface contact with nonsymmetry physical patches and overlap with the PML.
+`plicTransmissionCoeffs { fallback legacy; }` replaces these errors by a local
+substitution: such faces keep the legacy flux (interface faces on physical
+patches keep their boundary condition), and their number is logged at every
+build. `interFALFlow` needs it when liquid reaches a wall or the PML during a
+run. The default `fallback none` keeps the errors.
 
 **The transmission option is experimental.** Exact affine transmission and
 conservative assembly do not guarantee accurate finite-frequency solutions.
-In particular, the implemented method has a large error for a quarter-cell
-shifted, high-contrast layered test at 20 kHz. An independent assembly
-reproduces that error. The retained reaction quadrature and existing velocity
-postprocessing must be considered when interpreting results. See
-`testsuite/acousticInterface/VERIFICATION.md` for measured results and failed
-acceptance gates.
+With the default `mixedCellReaction cell` the method has a large error for a
+quarter-cell shifted, high-contrast layered test at 20 kHz; an independent
+assembly reproduces that error, which comes from the lumping described above. The
+existing velocity postprocessing must be considered when interpreting results.
+See `testsuite/acousticInterface/VERIFICATION.md` for measured results and
+failed acceptance gates.
 
 ## Diagnostics and verification
 

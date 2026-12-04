@@ -63,9 +63,15 @@ SourceFiles
 #include "wedgePolyPatch.H"
 #include "processorPolyPatch.H"
 #include "processorLduInterface.H"
-#include "processorBC.H"
 #include "syncTools.H"
 #include "acousticBlockPetsc.H"
+#include "reconstructPressureAcceleration.H"
+#include "interpolationCellPoint.H"
+#include "radiationTraction.H"
+#include "indexedOctree.H"
+#include "treeDataPoint.H"
+#include "SVD.H"
+#include "radiationTractionFit.H"
 
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -108,7 +114,57 @@ int main(int argc, char *argv[])
     #include "CourantNo.H"
     #include "setInitialDeltaT.H"
 
-    PetscInitialize(&argc, &argv, nullptr, nullptr);
+    // Interface method of the acoustic operator, selected as in
+    // acousticHelmholtzFoam by the acousticInterface dictionary of
+    // system/fvSchemes (default legacy/legacy). Areas and transmission
+    // operators are rebuilt at every acoustic solve because the interface
+    // moves.
+    globalIndex globalCells(mesh.nCells());
+    acoustic::acousticInterface interfaceModel(mesh, globalCells);
+
+    // Velocity recovery, as in acousticHelmholtzFoam. The cell-centred Gauss
+    // gradient divided by the cell density is wrong beside a gas-liquid
+    // interface; there the velocity is reconstructed from the face fluxes of
+    // the solved pressure operator, with density weights in mixed cells.
+    //   gaussGradient:  Gauss gradient everywhere
+    //   interfaceCells: face-flux recovery in mixed cells and cells beside the
+    //                   interface, Gauss gradient elsewhere (default)
+    //   allCells:       face-flux recovery everywhere
+    // Mixed cells are those the PLIC reconstruction treats as interface cells.
+    // plicTransmission carries the flux of its interface faces in a separate
+    // operator and keeps the Gauss gradient.
+    const word velocityRecovery
+    (
+        transportProperties.getOrDefault<word>("velocityRecovery", "interfaceCells")
+    );
+    if
+    (
+        velocityRecovery != "gaussGradient"
+     && velocityRecovery != "interfaceCells"
+     && velocityRecovery != "allCells"
+    )
+    {
+        FatalIOErrorInFunction(transportProperties)
+            << "velocityRecovery " << velocityRecovery << " unknown; valid: "
+            << "gaussGradient interfaceCells allCells" << exit(FatalIOError);
+    }
+    const scalar mixedTol =
+        advector->surf().modelDict().getOrDefault<scalar>("surfCellTol", 1e-8);
+    const bool faceFluxRecovery =
+        velocityRecovery != "gaussGradient" && !interfaceModel.transmission();
+    if (interfaceModel.transmission() && velocityRecovery != "gaussGradient")
+    {
+        WarningInFunction
+            << "flux plicTransmission: the velocity is the Gauss gradient "
+            << "divided by the cell density, not the face-flux recovery."
+            << nl << endl;
+    }
+    Info<< "Velocity recovery: " << velocityRecovery
+        << (faceFluxRecovery ? "" : " (Gauss gradient)") << nl << endl;
+
+    #include "createAcousticForce.H"
+
+    PetscCallAbort(PETSC_COMM_WORLD, PetscInitialize(&argc, &argv, nullptr, nullptr));
     AcousticPetscSystem acousticSystem;
 
     // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -190,7 +246,12 @@ int main(int argc, char *argv[])
                 continue;
             }
 
-            #include "acousticCoupling.H"
+            if (acousticForceSource == "acoustic")
+            {
+                #include "acousticCoupling.H"
+            }
+
+            #include "radiationForce.H"
 
             #include "UEqn.H"
 
@@ -212,7 +273,7 @@ int main(int argc, char *argv[])
     }
 
     destroyPetscSystem(acousticSystem);
-    PetscFinalize();
+    PetscCallAbort(PETSC_COMM_WORLD, PetscFinalize());
 
     Info<< "End\n" << endl;
 

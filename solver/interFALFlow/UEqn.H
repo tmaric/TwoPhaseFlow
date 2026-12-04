@@ -29,7 +29,7 @@
                   surfForces.surfaceTensionForce()
                   + surfForces.accelerationForce()
                   - fvc::snGrad(p_rgh)
-                  - fvc::snGrad(pr)*beta
+                  + radiationForce
                 ) * mesh.magSf()
             )
         );

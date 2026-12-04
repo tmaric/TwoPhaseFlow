@@ -8,5 +8,7 @@ acousticInterface
         maxStencilRings 3;
         svdRelativeTolerance 1e-12;
         maxConditionNumber 1e10;
+        mixedCellReaction cell;
+        fallback none;
     }
 }
