@@ -22,9 +22,15 @@ internalField   uniform 1;
 
 boundaryField
 {
-    "(openAir|transducer.*|reflector.*)" 
+    "(transducer.*|reflector.*)"
     {
         type            zeroGradient;
+    }
+    openAir
+    {
+        type            inletOutlet;
+        inletValue      uniform 0;
+        value           uniform 0;
     }
     axis
     {

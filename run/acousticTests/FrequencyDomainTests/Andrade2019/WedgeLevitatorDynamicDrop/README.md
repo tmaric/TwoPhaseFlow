@@ -12,6 +12,21 @@ Edit one file and regenerate all dependent inputs automatically.
 - `0.orig/Pim.in`: template for `0.orig/Pim`.
 - `Allrun`: full workflow with decomposed MPI run.
 
+## Acoustic coupling and flow boundaries
+
+- `system/fvSchemes`, `acousticInterface`: interface faces carry the flux of
+  the PLIC transmission conditions (`flux plicTransmission`, see
+  `src/acousticInterface/README.md`). Where the liquid touches a wall or the
+  PML, or a fit fails, a face keeps the legacy flux (`fallback legacy`); the
+  solver log counts these faces as `legacyFaces` and `boundaryFaces`.
+- `constant/transportProperties.in`, `acousticForce`: the radiation force acts
+  as a normal traction on the reconstructed interface
+  (`model interfaceTraction`).
+- `openAir` holds `p_rgh` fixed and lets only air enter (`alpha.water`
+  `inletOutlet`). The transducer and reflector walls carry no flux.
+- Keep `CFMESH_MAX_CELL_SIZE` at or below a fifth of `DROP_RADIUS`; coarser
+  meshes do not resolve the drop.
+
 ## Typical usage
 
 1. Load environment (required):

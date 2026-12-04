@@ -23,15 +23,20 @@ internalField   uniform 0;
 // of Popinet in 2009
 boundaryField
 {
-    "(transducer.*|reflector2|openAir)"
+    "(transducer.*|reflector2)"
     {
-       
- 	type            zeroGradient;
+        type            zeroGradient;
     }
+    // A fixed pressure on a wall lets fluid pass through it
     reflector1
     {
-        type        fixedValue;
-        value       $internalField;
+        type            fixedFluxPressure;
+        value           $internalField;
+    }
+    openAir
+    {
+        type            fixedValue;
+        value           $internalField;
     }
     axis
     {

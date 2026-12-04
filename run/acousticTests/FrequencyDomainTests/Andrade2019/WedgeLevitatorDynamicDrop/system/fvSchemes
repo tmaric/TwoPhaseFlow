@@ -95,3 +95,16 @@ fluxRequired
 
 
 // ************************************************************************* //
+
+// Interface flux from the PLIC transmission conditions. Faces where the
+// liquid touches a wall or the PML keep the legacy flux.
+acousticInterface
+{
+    areaFraction       plicAverage;
+    flux               plicTransmission;
+    writeDiagnostics   false;
+    plicTransmissionCoeffs
+    {
+        fallback       legacy;
+    }
+}
