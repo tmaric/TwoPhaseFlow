@@ -67,9 +67,11 @@ Foam::label Foam::surfaceIteratorPLIC::vofCutCell
     // Finding cell vertex extrema values
     const labelList& pLabels = mesh_.cellPoints(celli);
     scalarField fvert(pLabels.size());
+    const pointField& meshPoints = mesh_.points();
+    const vector& cellCentre = mesh_.C()[celli];
     forAll(pLabels, pi)
     {
-        fvert[pi] = (mesh_.points()[pLabels[pi]] - mesh_.C()[celli]) & (normal);
+        fvert[pi] = (meshPoints[pLabels[pi]] - cellCentre) & (normal);
     }
 
     labelList order(fvert.size());

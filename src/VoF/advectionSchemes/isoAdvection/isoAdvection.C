@@ -39,6 +39,7 @@ License
 #include "meshTools.H"
 #include "OBJstream.H"
 #include "syncTools.H"
+#include "cyclicPolyPatch.H"
 #include "profiling.H"
 
 #include "addToRunTimeSelectionTable.H"
@@ -528,6 +529,34 @@ Foam::DynamicList<Foam::label>  Foam::advection::isoAdvection::syncProcPatches
         forAll(surfaceCellFacesOnProcPatches_, patchi)
         {
             surfaceCellFacesOnProcPatches_[patchi].clear();
+        }
+    }
+
+    // A conformal cyclic pair has the same face ordering. Use the
+    // geometrically integrated outgoing flux on its incoming partner,
+    // just as for processor patches. Flux is oriented, hence the minus sign.
+    // processorCyclic patches are already covered by the exchange above.
+    forAll(patches, patchi)
+    {
+        if (isA<cyclicPolyPatch>(patches[patchi]))
+        {
+            const auto& cyclicPatch =
+                refCast<const cyclicPolyPatch>(patches[patchi]);
+            const scalarField& neighbourFlux =
+                dVf.boundaryField()[cyclicPatch.neighbPatchID()];
+            scalarField& localFlux = dVf.boundaryFieldRef()[patchi];
+            const scalarField& localPhi = phi.boundaryField()[patchi];
+            forAll(localFlux, facei)
+            {
+                if (localPhi[facei] < 0)
+                {
+                    localFlux[facei] = -neighbourFlux[facei];
+                    if (returnSyncedFaces && mag(localFlux[facei]) > VSMALL)
+                    {
+                        syncedFaces.append(cyclicPatch.start() + facei);
+                    }
+                }
+            }
         }
     }
 

@@ -157,114 +157,76 @@ void Foam::reconstruction::areaFractionReconstruction::calcAreaFractions
         }
     }
 
-    // For all alpha1_ boundary patches 
-    const auto& alpha1BoundaryField = alpha1.boundaryField(); 
-    const auto& normalBoundaryField = normals.boundaryField(); 
-    const auto& centreBoundaryField = centres.boundaryField(); 
-    const auto& magSfBoundaryField = magSf.boundaryField();
+        // Offsets are vectors: coupled patch transforms rotate them correctly.
+    // Reconstruct the neighbour interface position in the local patch frame
+    // using the transformed cell-centre displacement (including translation).
+    volVectorField relativeCentre
+    (
+        "areaFractionRelativeCentre",
+        centres - mesh_.C()
+    );
+    relativeCentre.correctBoundaryConditions();
     const auto& faceOwner = mesh_.faceOwner();
-    forAll(alpha1BoundaryField, patchI)
+    forAll(alpha1.boundaryField(), patchI)
     {
-        // For all faces in the boundary patch
-        const auto& alpha1PatchField = alpha1BoundaryField[patchI];
-        const auto& normalPatchField = normalBoundaryField[patchI];
-        const auto& centrePatchField = centreBoundaryField[patchI];
-        const auto& magSfPatchField  = magSfBoundaryField[patchI];
-        
-        // Get the patch-neighbor alpha, PLIC centres, 
-        // and PLIC normals for coupled patches. 
-        tmp<scalarField> alpha1PatchNeiFieldTmp;
-        tmp<vectorField> centrePatchNeiFieldTmp;
-        tmp<vectorField> normalPatchNeiFieldTmp;
-        
-        const auto& meshPatch = mesh_.boundary()[patchI]; 
-        // TODO(TM): implement cyclic boundaries. 
-        const bool isProcessorPatch = isA<processorPolyPatch>(meshPatch);
-        if (isProcessorPatch)
+        const auto& patch = mesh_.boundary()[patchI];
+        auto& alphafPatch = alphaf_.boundaryFieldRef()[patchI];
+        const bool coupled =
+            isA<processorPolyPatch>(patch.patch())
+         || isA<cyclicPolyPatch>(patch.patch());
+
+        tmp<scalarField> alphaNei;
+        tmp<vectorField> normalNei;
+        tmp<vectorField> offsetNei;
+        tmp<vectorField> neighbourDelta;
+        if (coupled)
         {
-            alpha1PatchNeiFieldTmp = alpha1PatchField.patchNeighbourField();
-            centrePatchNeiFieldTmp  = centrePatchField.patchNeighbourField();
-            normalPatchNeiFieldTmp = normalPatchField.patchNeighbourField();
+            alphaNei = alpha1.boundaryField()[patchI].patchNeighbourField();
+            normalNei = normals.boundaryField()[patchI].patchNeighbourField();
+            offsetNei = relativeCentre.boundaryField()[patchI].patchNeighbourField();
+            neighbourDelta = patch.delta();
         }
 
-        // Compute area fractions for a boundary patch
-        forAll(alpha1PatchField, faceI)
+        forAll(alphafPatch, faceI)
         {
-            // Initialize face-owner and face-neighbor area fractions to 0. 
-            scalar alphafOwn = 0; 
+            const label faceG = patch.start() + faceI;
+            const label ownCellI = faceOwner[faceG];
+            scalar alphafOwn = 0;
             scalar alphafNei = 0;
-            
-            // If the face-owner cell contains the interface.  
-            label faceG = meshPatch.start() + faceI;
-            const auto ownCellI = faceOwner[faceG];
             if (interfaceCell[ownCellI])
             {
-                // Calculate area fraction of the owner interface.
-                cutter.calcSubFace
-                (
-                    faceG, 
-                    normalPatchField[faceI], 
-                    centrePatchField[faceI]
-                );
-                alphafOwn = mag(cutter.subFaceArea()) / magSfPatchField[faceI];
+                cutter.calcSubFace(faceG, normals[ownCellI], centres[ownCellI]);
+                alphafOwn = mag(cutter.subFaceArea())/magSf.boundaryField()[patchI][faceI];
             }
-                
-            // If the patch is coupled, each face-owner cell has a patch-neighbor. 
-            if (isProcessorPatch)
+            if
+            (
+                coupled
+             && alphaNei()[faceI] > surfCellTol_
+             && alphaNei()[faceI] < 1 - surfCellTol_
+            )
             {
-                const scalarField& alpha1PatchNeiField = alpha1PatchNeiFieldTmp.cref(); 
-                const vectorField& centrePatchNeiField = centrePatchNeiFieldTmp.cref();
-                const vectorField& normalPatchNeiField = normalPatchNeiFieldTmp.cref();
-
-                bool faceNeiCellHasInterface = 
-                     (surfCellTol_ < alpha1PatchNeiField[faceI]) &&
-                     (alpha1PatchNeiField[faceI] < (1 - surfCellTol_));
-                
-                if (faceNeiCellHasInterface)
-                {
-                    // Calculate the area fraction of the neighbor interface.
-                    cutter.calcSubFace
-                    (
-                        faceG, 
-                        normalPatchNeiField[faceI],
-                        centrePatchNeiField[faceI] 
-                    );
-                    alphafNei = mag(cutter.subFaceArea()) / magSfPatchField[faceI];
-                }
+                const vector centreNei =
+                    mesh_.C()[ownCellI]
+                  + neighbourDelta()[faceI]
+                  + offsetNei()[faceI];
+                cutter.calcSubFace(faceG, normalNei()[faceI], centreNei);
+                alphafNei = mag(cutter.subFaceArea())/magSf.boundaryField()[patchI][faceI];
             }
 
-            // If both areas are wetted
-            if ((alphafOwn > surfCellTol_) && (alphafNei > surfCellTol_))
-            {
-                // Final area fraction is the average owner/neighbor fraction. 
-                alphaf_[faceI] = 0.5*(alphafOwn + alphafNei);
-            }  
-            else if ((alphafOwn > surfCellTol_) && (alphafNei < surfCellTol_)) 
-            {
-                alphaf_[faceI] = alphafOwn; 
-            }
-            // Else if interface from the face-neighbor cuts the face
-            else if ((alphafNei > surfCellTol_) && (alphafOwn < surfCellTol_)) 
-            {
-                alphaf_[faceI] = alphafNei; 
-            }
-            else if ((alphafNei < surfCellTol_) && (alphafOwn < surfCellTol_) && 
-                     isProcessorPatch) // No geometrical intersection across processor patches.
-            {
-                const scalarField& alpha1PatchNeiField = alpha1PatchNeiFieldTmp.cref(); 
-                // If the face belongs to a full cell. 
-                if ((alpha1PatchField[faceI] > (1 - surfCellTol_)) || 
-                    (alpha1PatchNeiField[faceI] > (1 - surfCellTol_))) 
-                {  
-                    alphaf_[faceI] = 1;
-                }
-                else // the face is not wetted at all. 
-                {
-                    alphaf_[faceI] = 0;
-                }
-            }
+            if (alphafOwn > surfCellTol_ && alphafNei > surfCellTol_)
+                alphafPatch[faceI] = 0.5*(alphafOwn + alphafNei);
+            else if (alphafOwn > surfCellTol_)
+                alphafPatch[faceI] = alphafOwn;
+            else if (alphafNei > surfCellTol_)
+                alphafPatch[faceI] = alphafNei;
+            else
+                alphafPatch[faceI] =
+                    alpha1[ownCellI] > 1 - surfCellTol_
+                 || (coupled && alphaNei()[faceI] > 1 - surfCellTol_)
+                  ? 1 : 0;
         }
     }
+
 }
 
 void Foam::reconstruction::areaFractionReconstruction::calcAreaFractions()

@@ -62,11 +62,12 @@ Foam::label Foam::cutFacePLIC::calcSubFace
     label inLiquid = 0;
     label firstFullySubmergedPoint = -1;
 
+    const pointField& meshPoints = mesh_.points();
     // loop face
     forAll(f, i)
     {
         // pointStatus is the distance to the plane
-        scalar value = (mesh_.points()[f[i]] - base) & normal;
+        scalar value = (meshPoints[f[i]] - base) & normal;
         if (mag(value) < SMALL)
         {
             value = 0;

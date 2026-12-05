@@ -333,8 +333,14 @@ void Foam::RDF::correct()
 
         forAll(boundary, patchi)
         {
+            // Coupled patches store neighbour-cell normals after evaluation.
+            // Replacing these with interpolated face normals biases grad(gradRDF)
+            // at processor (and other coupled) interfaces.
+            if (!boundary[patchi].coupled())
+            {
                 fvPatchVectorField& nHatp = gradRDF.boundaryFieldRef()[patchi];
                 nHatp = normalVec.boundaryFieldRef()[patchi];
+            }
         }
     }
 
