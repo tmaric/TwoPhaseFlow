@@ -10,11 +10,21 @@
 
     surfaceScalarField rAUf("rAUf", fvc::interpolate(rAU()));
     volVectorField HbyA(constrainHbyA(rAU()*UEqn.H(), U, p_rgh));
+
+    // Scales the ddtCorr flux correction (PIMPLE ddtCorrCoeff, default 1).
+    // The correction damps capillary oscillations of drops; 0 switches it
+    // off.
+    const scalar ddtCorrCoeff
+    (
+        pimple.dict().getOrDefault<scalar>("ddtCorrCoeff", 1)
+    );
+
     surfaceScalarField phiHbyA
     (
         "phiHbyA",
         fvc::flux(HbyA)
-       + MRF.zeroFilter(fvc::interpolate(rho*rAU())*fvc::ddtCorr(U, phi, Uf))
+       + ddtCorrCoeff
+        *MRF.zeroFilter(fvc::interpolate(rho*rAU())*fvc::ddtCorr(U, phi, Uf))
     );
     MRF.makeRelative(phiHbyA);
 
