@@ -22,6 +22,16 @@ Edit one file and regenerate all dependent inputs automatically.
 - `constant/transportProperties.in`, `acousticForce`: the radiation force acts
   as a normal traction on the reconstructed interface
   (`model interfaceTraction`).
+- `acousticForce`, `netForce momentumFlux`: the net radiation force on the
+  drop is the flux of the mean acoustic momentum through `netForceBox`
+  (`NET_FORCE_BOX_MIN`, `NET_FORCE_BOX_MAX` in `caseParams.sh`). The box must
+  contain the whole drop during the run and lie in cells of one size; with
+  `CFMESH_INTERFACE_REFINEMENT=1` set `CFMESH_INTERFACE_BOX_SCALE=2.5` or
+  move the box inside the refinement box.
+- `surfaceForces`, `zeroNetForce true`: removes the spurious net
+  surface-tension force of the drop.
+- `system/fvSolution`, `PIMPLE ddtCorrCoeff 0`: switches off the ddtCorr flux
+  correction, which damps the bounce and the shape oscillations of the drop.
 - `openAir` holds `p_rgh` fixed and lets only air enter (`alpha.water`
   `inletOutlet`). The transducer and reflector walls carry no flux.
 - Keep `CFMESH_MAX_CELL_SIZE` at or below a fifth of `DROP_RADIUS`; coarser

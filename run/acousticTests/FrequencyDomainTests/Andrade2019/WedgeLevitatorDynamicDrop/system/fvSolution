@@ -64,6 +64,9 @@ solvers
 // lentSC
 PIMPLE
 {
+    // ddtCorr flux correction off: it damps the bounce and the shape
+    // oscillations of the drop
+    ddtCorrCoeff        0;
     momentumPredictor   no;
     nOuterCorrectors    1;
     nCorrectors         3;

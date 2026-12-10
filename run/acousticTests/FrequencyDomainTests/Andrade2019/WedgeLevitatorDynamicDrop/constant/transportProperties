@@ -43,6 +43,8 @@ surfaceForces
 {
   sigma 0.072;
   surfaceTensionForceModel RDF;
+  // The discrete surface tension of the drop carries a spurious net force
+  zeroNetForce true;
   accelerationForceModel gravity;
   deltaFunctionModel alphaCSF;
 }
@@ -66,9 +68,12 @@ sigmaMax        2000000;
 sigmaMaxVector  (2000000 2000000 0);
 po              3;
 
-// Acoustic radiation force: normal traction on the reconstructed interface
+// Acoustic radiation force: normal traction on the reconstructed interface,
+// with the net force on the drop from the momentum flux through netForceBox
 acousticForce
 {
     model           interfaceTraction;
+    netForce        momentumFlux;
+    netForceBox     (0 0.0016 -1) (0.002 0.0056 1);
 }
 // ************************************************************************* //

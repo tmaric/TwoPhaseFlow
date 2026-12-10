@@ -47,6 +47,8 @@ render()
         -e "s|__DROP_CENTER_X__|$DROP_CENTER_X|g" \
         -e "s|__DROP_CENTER_Y__|$DROP_CENTER_Y|g" \
         -e "s|__DROP_CENTER_Z__|$DROP_CENTER_Z|g" \
+        -e "s|__NET_FORCE_BOX_MIN__|$NET_FORCE_BOX_MIN|g" \
+        -e "s|__NET_FORCE_BOX_MAX__|$NET_FORCE_BOX_MAX|g" \
         "$inFile" > "$outFile"
 }
 

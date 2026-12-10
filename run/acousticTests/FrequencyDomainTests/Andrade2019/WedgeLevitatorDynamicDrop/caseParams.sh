@@ -105,3 +105,14 @@ DROP_CENTER_X=1e-8
 # Initial drop center vertical position [m] (y-coordinate).
 DROP_CENTER_Y=0.004
 DROP_CENTER_Z=1e-8
+
+# ---------------------------------------------------------------------------
+# Net acoustic force on the drop
+# ---------------------------------------------------------------------------
+# Corners [m] of the box whose momentum flux gives the net radiation force
+# on the drop (acousticForce netForceBox). The box must contain the whole
+# drop during the run and lie in cells of one size; with
+# CFMESH_INTERFACE_REFINEMENT=1 set CFMESH_INTERFACE_BOX_SCALE=2.5 or move
+# the box inside the refinement box.
+NET_FORCE_BOX_MIN="0 0.0016 -1"
+NET_FORCE_BOX_MAX="0.002 0.0056 1"
