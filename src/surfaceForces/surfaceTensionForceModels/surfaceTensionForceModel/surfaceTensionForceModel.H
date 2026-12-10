@@ -37,6 +37,7 @@ SourceFiles
 #include "Pair.H"
 
 #include "IOdictionary.H"
+#include "Switch.H"
 #include "volFields.H"
 #include "surfaceFields.H"
 
@@ -79,6 +80,10 @@ protected:
 
         //- curvature field on faces
         surfaceScalarField Kf_;
+
+        //- Remove the net surface-tension force of each free drop
+        //  (zeroNetForce, default false); see correctNetForce()
+        Switch zeroNetForce_;
 
 private:
 
@@ -161,6 +166,19 @@ public:
         }
 
         virtual void correct() = 0;
+
+        //- Remove the net surface-tension force of each free drop. A
+        //  closed interface with uniform surface tension carries no net
+        //  surface-tension force; the discrete force does. For each
+        //  connected drop that touches no boundary other than wedge,
+        //  empty, processor and symmetry-plane patches, add
+        //  lambda.(x - xc)/|x - xc| to the curvature on its band
+        //  (K != 0), xc the liquid centroid, with lambda such that the
+        //  net force sum V reconstruct(surfaceTensionForce()|Sf|) of the
+        //  drop vanishes in its free directions (the axis of a wedge).
+        //  Drops whose bands touch form one region and are left as they
+        //  are. Call after correct(); no-op unless zeroNetForce.
+        void correctNetForce();
 
         virtual tmp<surfaceScalarField> surfaceTensionForce()
         {

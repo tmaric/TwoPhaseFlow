@@ -122,6 +122,7 @@ public:
         void correct()
         {
             surfTenForceModel_->correct();
+            surfTenForceModel_->correctNetForce();
             accModel_->correct();
         }
 
