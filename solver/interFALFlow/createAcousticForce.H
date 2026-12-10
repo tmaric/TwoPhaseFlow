@@ -4,6 +4,8 @@
 //       model               maskedGradient;  // or interfaceTraction
 //       normalMomentumFlux  on;              // interfaceTraction only
 //       source              acoustic;        // or prescribed
+//       netForce            traction;        // or momentumFlux
+//       netForceBox         (0 1.6e-3 -1) (2e-3 5.6e-3 1); // momentumFlux
 //   }
 // maskedGradient:    -beta*snGrad(pr) on the faces of interface cells.
 // interfaceTraction: -Prad*snGrad(alpha), with the normal traction Prad of
@@ -11,6 +13,17 @@
 // prescribed:        Prad is read from the start time and the acoustic
 //                    solve is skipped; maskedGradient then uses
 //                    pr = Prad*alpha.
+// netForce:          net force of the interface traction on the drop:
+//                    as the traction gives it (traction), or the flux of
+//                    the mean acoustic momentum through the surface of
+//                    netForceBox, a box in the gas around the drop
+//                    (momentumFlux; interfaceTraction, source acoustic;
+//                    radiationNetForce.H). The box flux is the small
+//                    difference of large fluxes through opposite sides
+//                    and depends on where the box surface lies: keep it
+//                    in the fine cells around the drop, well away from
+//                    coarser cells, and check that a second box gives the
+//                    same force.
 const dictionary acousticForceDict
 (
     transportProperties.subOrEmptyDict("acousticForce")
@@ -43,13 +56,50 @@ if (acousticForceSource != "acoustic" && acousticForceSource != "prescribed")
         << "acousticForce source " << acousticForceSource << " unknown; "
         << "valid: acoustic prescribed" << exit(FatalIOError);
 }
+const word acousticNetForce
+(
+    acousticForceDict.getOrDefault<word>("netForce", "traction")
+);
+if (acousticNetForce != "traction" && acousticNetForce != "momentumFlux")
+{
+    FatalIOErrorInFunction(transportProperties)
+        << "acousticForce netForce " << acousticNetForce << " unknown; "
+        << "valid: traction momentumFlux" << exit(FatalIOError);
+}
+boundBox netForceBox;
+if (acousticNetForce == "momentumFlux")
+{
+    if
+    (
+        acousticForceModel != "interfaceTraction"
+     || acousticForceSource != "acoustic"
+    )
+    {
+        FatalIOErrorInFunction(transportProperties)
+            << "acousticForce netForce momentumFlux needs model "
+            << "interfaceTraction and source acoustic" << exit(FatalIOError);
+    }
+    netForceBox = acousticForceDict.get<boundBox>("netForceBox");
+    if (!netForceBox.good())
+    {
+        FatalIOErrorInFunction(transportProperties)
+            << "acousticForce netForceBox " << netForceBox << " is empty"
+            << exit(FatalIOError);
+    }
+}
 Info<< "Acoustic force: " << acousticForceModel << ", source "
     << acousticForceSource;
 if (acousticForceModel == "interfaceTraction")
 {
     Info<< ", normalMomentumFlux " << normalMomentumFlux;
 }
+if (acousticNetForce == "momentumFlux")
+{
+    Info<< ", net force momentumFlux through the box " << netForceBox;
+}
 Info<< nl << endl;
+
+#include "createRadiationNetForce.H"
 
 const radiationTractionCoeffs tractionCoeffs
 (

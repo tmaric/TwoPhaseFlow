@@ -213,6 +213,11 @@
         }
 
         radiationForce = -PradF*fvc::snGrad(alpha1);
+
+        if (acousticNetForce == "momentumFlux")
+        {
+            #include "radiationNetForce.H"
+        }
     }
 
     acousticForceDensity = fvc::reconstruct(radiationForce*mesh.magSf());
