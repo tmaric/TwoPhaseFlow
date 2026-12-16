@@ -65,4 +65,10 @@ PMLMin          (-100 -0.01 -100);
 sigmaMax        2000000;
 sigmaMaxVector  (2000000 2000000 0);
 po              3;
+
+// Acoustic radiation force: normal traction on the reconstructed interface
+acousticForce
+{
+    model           interfaceTraction;
+}
 // ************************************************************************* //

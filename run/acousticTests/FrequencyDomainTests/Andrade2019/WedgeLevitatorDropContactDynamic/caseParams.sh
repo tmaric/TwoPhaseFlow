@@ -1,6 +1,7 @@
 #!/bin/sh
 
-# Single source of truth for WedgeLevitatorDropContactDynamic setup.
+# Single source of truth for WedgeLevitatorDropContactDynamic setup: a drop
+# attached to the reflector, deformed by a weak field without lifting off.
 # Values in this file are injected into:
 # - constant/transportProperties
 # - 0.orig/Pim
@@ -14,8 +15,10 @@
 # ---------------------------------------------------------------------------
 # MPI-capable coupled solver.
 SOLVER=interFALFlow
-# Mesh generation backend: gmsh or cfmesh.
-MESHER=${MESHER:-cfmesh}
+
+# Optional runtime overrides. Leave empty to use system/controlDict unchanged.
+END_TIME=${END_TIME:-}
+WRITE_INTERVAL=${WRITE_INTERVAL:-}
 
 # ---------------------------------------------------------------------------
 # Drive parameters
@@ -23,6 +26,8 @@ MESHER=${MESHER:-cfmesh}
 # Driven acoustic frequency [Hz].
 DRIVE_F=25250
 # Piston normal velocity amplitude for transducer gradient BC [m/s].
+# Weak field (WedgeLevitatorDynamicDrop levitates the drop with 1 m/s; the
+# radiation force scales with PISTON_U^2).
 PISTON_U=0.2
 
 # ---------------------------------------------------------------------------
@@ -80,29 +85,28 @@ BU=0.01
 # HS: vertical stand height above/below the active gap.
 HS=0.01
 
-# Mesh controls.
-# N is the number of cells per wavelength used to set gs = lambda/N.
-MESH_N=200
-# Gmsh point characteristic length (kept as in original setup).
-MESH_LC=1.0
-# Wedge half/total angle settings [deg].
-ROTATE_HALF_DEG=0.5
+# Wedge total angle [deg].
 WEDGE_DEG=1.0
 
 # cfMesh controls [m].
-AXIS_RADIUS=${AXIS_RADIUS:-1.0e-6}
+AXIS_RADIUS=${AXIS_RADIUS:-1.0e-5}
 SURFACE_THICKNESS=${SURFACE_THICKNESS:-0.1}
-CFMESH_MAX_CELL_SIZE=${CFMESH_MAX_CELL_SIZE:-5e-5}
+CFMESH_MAX_CELL_SIZE=${CFMESH_MAX_CELL_SIZE:-1e-4}
 CFMESH_INTERFACE_REFINEMENT=${CFMESH_INTERFACE_REFINEMENT:-0}
-CFMESH_INTERFACE_CELL_SIZE=${CFMESH_INTERFACE_CELL_SIZE:-6e-5}
+CFMESH_INTERFACE_CELL_SIZE=${CFMESH_INTERFACE_CELL_SIZE:-3e-5}
 CFMESH_INTERFACE_BOX_SCALE=${CFMESH_INTERFACE_BOX_SCALE:-2}
 
 # ---------------------------------------------------------------------------
 # Initial drop setup (setAlphaField)
 # ---------------------------------------------------------------------------
-# Initial spherical drop radius [m].
+# Volume-equivalent spherical drop radius [m].
 DROP_RADIUS=0.001
+# Horizontal long semi-axis [m]. Set equal to DROP_RADIUS for a sphere.
+DROP_HORIZONTAL_LONG_AXIS=0.001
+# Small x/z offsets keep the center away from the wedge singular line.
+DROP_CENTER_X=1e-8
 # Initial drop center vertical position [m] (y-coordinate).
-# y=0 places the 1 mm drop center on the reflector plane, giving a
-# hemispherical initial drop attached to the reflector.
+# y = 0 places the centre on the reflector plane: a hemisphere attached to
+# reflector1.
 DROP_CENTER_Y=0.0
+DROP_CENTER_Z=1e-8

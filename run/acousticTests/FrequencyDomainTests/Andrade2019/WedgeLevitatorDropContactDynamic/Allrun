@@ -5,34 +5,37 @@ cd "${0%/*}" || exit                                # Run from this directory
 . ./caseParams.sh                                   # Case parameters
 #------------------------------------------------------------------------------
 
-case "${MESHER:-gmsh}" in
-    gmsh|cfmesh)
-        ;;
-    *)
-        echo "Error: unsupported MESHER='${MESHER}'. Use 'gmsh' or 'cfmesh'." >&2
-        exit 1
-        ;;
-esac
+controlDictBackup=""
+restoreControlDict()
+{
+    if [ -n "$controlDictBackup" ] && [ -f "$controlDictBackup" ]; then
+        cp "$controlDictBackup" system/controlDict
+        rm -f "$controlDictBackup"
+    fi
+}
+
+if [ -n "$END_TIME" ] || [ -n "$WRITE_INTERVAL" ]; then
+    controlDictBackup=$(mktemp)
+    cp system/controlDict "$controlDictBackup"
+    trap restoreControlDict EXIT
+
+    if [ -n "$END_TIME" ]; then
+        foamDictionary system/controlDict -entry endTime -set "$END_TIME"
+    fi
+
+    if [ -n "$WRITE_INTERVAL" ]; then
+        foamDictionary system/controlDict -entry writeInterval -set "$WRITE_INTERVAL"
+    fi
+fi
 
 ./Allclean
 ./prepareCase
 
-case "${MESHER:-gmsh}" in
-    gmsh)
-        restore0Dir
-        gmsh -0 constant/levitatorWedgeHex.geo
-        runApplication gmshToFoam  constant/levitatorWedgeHex.msh
-        rm constant/levitatorWedgeHex.msh
-        runApplication changeDictionary
-        ;;
-    cfmesh)
-        runApplication cartesian2DMesh
-        runApplication extrudeMesh
-        ./postMesh
-        restore0Dir
-        ;;
-esac
+runApplication cartesian2DMesh
+runApplication extrudeMesh
+./postMesh
 
+restore0Dir
 runApplication setAlphaField
 rm -f 0/Pim.in
 

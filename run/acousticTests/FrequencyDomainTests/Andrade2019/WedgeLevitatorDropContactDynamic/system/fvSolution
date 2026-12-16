@@ -64,12 +64,12 @@ solvers
 // lentSC
 PIMPLE
 {
+    // ddtCorr flux correction off: it damps the shape oscillations of the drop
+    ddtCorrCoeff        0;
     momentumPredictor   no;
-    nOuterCorrectors    2;
+    nOuterCorrectors    1;
     nCorrectors         3;
     nNonOrthogonalCorrectors 1;
-    pRefCell            0;
-    pRefValue           0;
 
     // TODO (TT): re-enable once LENT is ported into Argo
 

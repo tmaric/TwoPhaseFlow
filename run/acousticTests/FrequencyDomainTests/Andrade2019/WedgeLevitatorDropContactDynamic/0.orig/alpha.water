@@ -22,10 +22,11 @@ internalField   uniform 1;
 
 boundaryField
 {
-    "(openAir|transducer.*|reflector2)"
+    "(transducer.*|reflector2)"
     {
         type            zeroGradient;
     }
+    // The drop sits on reflector1; contact angle with hysteresis
     reflector1
     {
         type            dynamicAlphaContactAngle;
@@ -34,6 +35,12 @@ boundaryField
         thetaR          70;
         uTheta          0.01;
         limit           gradient;
+        value           uniform 0;
+    }
+    openAir
+    {
+        type            inletOutlet;
+        inletValue      uniform 0;
         value           uniform 0;
     }
     axis

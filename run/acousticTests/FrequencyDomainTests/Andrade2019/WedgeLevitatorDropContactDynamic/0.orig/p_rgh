@@ -27,15 +27,16 @@ boundaryField
     {
         type            zeroGradient;
     }
+    // A fixed pressure on a wall lets fluid pass through it
+    reflector1
+    {
+        type            fixedFluxPressure;
+        value           $internalField;
+    }
     openAir
     {
         type            fixedValue;
-        value           uniform 0;
-    }
-    reflector1
-    {
-        type        fixedFluxPressure;
-        value       $internalField;
+        value           $internalField;
     }
     axis
     {
