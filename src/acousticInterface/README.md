@@ -74,9 +74,12 @@ warped faces, scalar coverage uses triangle surface areas; the flux retains
 oriented phase-area vectors whose sum is the original face-area vector.
 Faces without a valid nonoverlapping vertex fan are rejected.
 
-Positive signed distance from the PLIC plane is the liquid phase. Missing
-planes in mixed cells are errors; pure-cell classification uses the selected
-reconstruction scheme's `surfCellTol`. Opposite pure cells generate a
+Positive signed distance from the PLIC plane is the liquid phase. Pure-cell
+classification uses the selected reconstruction scheme's `surfCellTol`. The
+plane search can find no plane in a cell just beyond that tolerance; such
+cells, with a volume fraction within `10 surfCellTol` of 0 or 1, are taken as
+pure (count `nearlyPure` in the log). Missing planes in other mixed cells are
+errors. Opposite pure cells generate a
 coincident-interface record. Their scalar fraction retains the original
 interpolation fallback for the geometry-only comparison.
 

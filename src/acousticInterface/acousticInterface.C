@@ -147,7 +147,7 @@ void acousticInterface::computeGeometricAreas
     vectorField nc(nb,vector::zero), pc(nb,vector::zero), cc(nb,vector::zero);
     scalarField ac(nb,Zero);
     neighbourGlobal_.setSize(nb,-1);
-    label invalid=0;
+    label invalid=0, nearlyPure=0;
     forAll(alpha,i)
     {
         CellData c;
@@ -163,6 +163,15 @@ void acousticInterface::computeGeometricAreas
             ++invalid;
         }
         if(mag(c.normal)>VSMALL) c.normal/=mag(c.normal);
+        else if(c.alpha>pureTol_ && c.alpha<1-pureTol_
+             && min(c.alpha,1-c.alpha)<10*pureTol_)
+        {
+            // The plane search works to surfCellTol in the volume fraction
+            // and can find no plane in a cell this close to pure: take the
+            // cell as pure here (the VOF field is not changed).
+            c.alpha=c.alpha<0.5 ? 0:1;
+            ++nearlyPure;
+        }
         else if(c.alpha>pureTol_ && c.alpha<1-pureTol_)
         {
             Pout<< "Missing PLIC plane in local cell " << i << " centre "
@@ -271,6 +280,7 @@ void acousticInterface::computeGeometricAreas
     Info<< "PLIC areas: onePlane=" << returnReduce(one,sumOp<label>())
         << " twoPlanes=" << returnReduce(two,sumOp<label>())
         << " coincident=" << returnReduce(coincident,sumOp<label>())
+        << " nearlyPure=" << returnReduce(nearlyPure,sumOp<label>())
         << " processorMismatch=" << mismatch
         << " (processor faces counted on both ranks)" << nl;
 }
