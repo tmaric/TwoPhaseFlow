@@ -333,8 +333,16 @@ void Foam::RDF::correct()
 
         forAll(boundary, patchi)
         {
+            // A coupled patch field holds the values of the neighbour cells
+            // (processorFvPatchField::patchNeighbourField() returns *this).
+            // Overwriting it with the face normal makes fvc::grad(gradRDF)
+            // use 0.75*own + 0.25*neighbour on processor faces, and the
+            // curvature of the cells next to a processor boundary is wrong.
+            if (!boundary[patchi].coupled())
+            {
                 fvPatchVectorField& nHatp = gradRDF.boundaryFieldRef()[patchi];
                 nHatp = normalVec.boundaryFieldRef()[patchi];
+            }
         }
     }
 
