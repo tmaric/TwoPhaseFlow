@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Execute from the root of a staged campaign. The default only prints the plan.
+set -euo pipefail
+action=${1:-plan}
+[[ "$action" == plan || "$action" == submit ]]
+sha256sum -c --quiet manifest.sha256 frozen.sha256
+[[ "$(wc -l < cases.tsv)" == 4 ]]
+account=${SLURM_ACCOUNT:-special00004}
+job="tpf-ddt32-$(cut -c1-8 revision)"
+cmd=(sbatch --parsable --no-requeue --job-name="$job" --account="$account"
+     --array=0-3 --nodes=1 --ntasks=1 --cpus-per-task=1 --mem-per-cpu=3600
+     --time=24:00:00 --output=slurm-%A_%a.log study/run.sbatch)
+cat cases.tsv
+printf '%q ' "${cmd[@]}"
+printf '\n'
+[[ "$action" == submit ]] || exit 0
+[[ "$PWD" == /work/scratch/"$USER"/TwoPhaseFlow-density-ratio/* ]]
+exec 9>../.dense-drop.lock
+flock -n 9
+[[ ! -e submit.intent ]] || { echo 'Existing intent. Reconcile it before continuing.' >&2; exit 1; }
+for entry in interFlow-{on,off} interIsoRhoFoam-{on,off}; do [[ ! -e "$entry" ]]; done
+squeue -h -u "$USER" -o "%i|%T|%j|%Z" > queue.before
+if grep -F "|$job|" queue.before || grep -F "|$PWD" queue.before; then
+    echo 'Active job for this comparison. Check its ID.' >&2
+    exit 1
+fi
+command -v sbatch
+sbatch --test-only "${cmd[@]:1}" > scheduler.check 2>&1 || { cat scheduler.check; exit 1; }
+{
+    date -Is
+    hostname
+    echo "$$ $PWD"
+    printf '%q ' "${cmd[@]}"
+    printf '\n'
+} > submit.intent
+"${cmd[@]}" > submit.response 2> submit.stderr || { cat submit.stderr; exit 1; }
+response=$(cat submit.response)
+[[ "$response" =~ ^([0-9]+)(\;[^[:space:]]+)?$ ]] || { echo "Check submit.response before any further action"; exit 1; }
+echo "${BASH_REMATCH[1]}" | tee job.id

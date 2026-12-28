@@ -1,0 +1,93 @@
+"""Materialize the pinned solver and NewU case without modifying either checkout."""
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import sys
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+PAPER = "6461266aa379d85e42efd8edb3393fa6fd923ad1"
+FIX = "aa52a1dad05db5c642e0e8fb2f32a6626ce7c208"
+CASE = "run/rhoVoF/translatingDropletInQuiescentFluid3D"
+SOLVERS = {"interFlow": "interFlow.C", "interIsoRhoFoam": "interIsoRhoFoam.cpp"}
+N = 32
+STEPS = 10*N
+DT = 0.1/STEPS
+SCHEME = "upwind"
+
+
+def git(*args):
+    return sp.check_output(["git", "-C", REPO, *args])
+
+
+def once(file, old, new):
+    data = file.read_text()
+    if data.count(old) != 1:
+        raise ValueError(f"{file}: expected one occurrence of {old!r}")
+    file.write_text(data.replace(old, new))
+
+
+def sources(root):
+    root.mkdir()
+    with sp.Popen(["git", "-C", REPO, "archive", PAPER, "src/VoF",
+                   "src/surfaceForces", *["solver/"+s for s in SOLVERS]],
+                  stdout=sp.PIPE) as archive:
+        sp.run(["tar", "-xf", "-", "-C", root], stdin=archive.stdout, check=True)
+        if archive.wait():
+            raise RuntimeError("git archive failed")
+    header = "solver/interIsoRhoFoam/processorBC.H"
+    (root/header).write_bytes(git("show", FIX+":"+header))
+    for solver, name in SOLVERS.items():
+        folder = root/"solver"/solver
+        main = folder/name
+        shutil.copyfile(HERE/"metrics.H", folder/"denseDropMetrics.H")
+        once(main, '#include "postProcess.H"',
+             'argList::addBoolOption("noDdtCorr", "Omit the transient face flux correction");\n'
+             '    #include "postProcess.H"')
+        once(main, "while (runTime.run())",
+             'const bool useDdtCorr = !args.found("noDdtCorr");\n'
+             '    Info << "denseDrop ddtCorr=" << (useDdtCorr ? "on" : "off") << endl;\n'
+             '    #include "denseDropMetrics.H"\n    while (runTime.run())')
+        once(main, "runTime.write();", "runTime.write();\n        observe();")
+        term = ("fvc::flux(HbyA)\n"
+                "      + MRF.zeroFilter(fvc::interpolate(rho*rAU())*fvc::ddtCorr(U, phi, Uf))")
+        once(folder/"pEqn.H", term, "useDdtCorr\n      ? "+term+"\n      : fvc::flux(HbyA)")
+
+
+def materialize(root):
+    root.mkdir()
+    values = dict(resolution=N, end_time="0.1", delta_t=1/(10*N), CFL_num="0.1",
+                  write_interval="0.002", fluxSchemes=SCHEME, timeSchemes="Euler",
+                  x_centre="0.500007", y_centre="0.500007", z_centre="0.500007",
+                  radius="0.150001", x_velocity=0, y_velocity=0, z_velocity=10,
+                  rho_droplet="1e6", rho_ambient="1.0", nu_droplet="0.0",
+                  nu_ambient="0.0", surface_tension_coefficient="0.0")
+    files = ("0.org/U 0.org/alpha.water 0.org/p_rgh constant/g constant/turbulenceProperties "
+             "constant/transportProperties.template system/blockMeshDict.template "
+             "system/controlDict.template system/fvSchemes.template system/fvSolution "
+             "system/setAlphaFieldDict.template system/setFieldsDict.template "
+             "system/setExprFieldsDict.template")
+    for f in files.split():
+        text = git("show", f"{PAPER}:{CASE}/NewU-templateCase/{f}").decode()
+        out = root/f.replace("0.org/", "0/").replace(".template", "")
+        out.parent.mkdir(exist_ok=True)
+        if out.name == "controlDict":
+            # Use in-solver observers in place of coded and visualization objects.
+            text = text.split("// --- Function objects")[0]
+            text, count = re.subn(r'deltaT\s+#calc\s+"[^"]+";', f"deltaT {DT};", text)
+            if count != 1:
+                raise ValueError("unexpected controlDict")
+        if out.name == "blockMeshDict":
+            text = re.sub(r'#calc "int\(@!resolution!@\*([12])\)"',
+                          lambda m: str(N*int(m[1])), text)
+        if out.name == "fvSolution":
+            text = re.sub(r"/\*\s*PIMPLE\b.*?\*/", "", text, flags=re.S)
+        text = re.sub(r"@!(\w+)!@", lambda m: str(values[m[1]]), text)
+        if "@!" in text or (out.name == "controlDict" and '#include "FO' in text):
+            raise ValueError(f"unresolved entry in {f}")
+        out.write_text(text)
+
+
+if __name__ == "__main__":
+    {"sources": sources, "case": materialize}[sys.argv[1]](Path(sys.argv[2]))

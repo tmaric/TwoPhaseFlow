@@ -1,0 +1,62 @@
+"""Preparation and bookkeeping checks. Never run flow solvers or sbatch."""
+import csv
+from pathlib import Path
+import tempfile
+import unittest
+
+import prepare
+import review
+
+
+class TestStudy(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_isolated_change(self):
+        sources = self.root/"src"
+        prepare.sources(sources)
+        for solver in prepare.SOLVERS:
+            f = f"solver/{solver}/pEqn.H"
+            data = (sources/f).read_text()
+            self.assertEqual(data.count("fvc::ddtCorr("), 1)
+            restored = data.replace("useDdtCorr\n      ? ", "").replace(
+                "\n      : fvc::flux(HbyA)", "")
+            self.assertEqual(restored, prepare.git("show", prepare.PAPER+":"+f).decode())
+        self.assertIn("Pstream::parRun()", (sources/"solver/interIsoRhoFoam/processorBC.H").read_text())
+
+    def test_batch(self):
+        pairs = (prepare.HERE/"cases.tsv").read_text().splitlines()
+        self.assertEqual(pairs, [f"{s}\t{v}" for s in prepare.SOLVERS for v in ("on", "off")])
+        case = self.root/"init"
+        prepare.materialize(case)
+        self.assertIn("32 32 64", (case/"system/blockMeshDict").read_text())
+        self.assertIn("fluxSchemes upwind;", (case/"system/fvSchemes").read_text())
+        self.assertIn("deltaT 0.0003125;", (case/"system/controlDict").read_text())
+        self.assertIn("r0 + 2*deltaH", (case/"system/setExprFieldsDict").read_text())
+
+    def test_saved_data(self):
+        file = self.root/"metrics.tsv"
+        with file.open("w") as f:
+            writer = csv.writer(f, delimiter="\t")
+            writer.writerow("time volume mass px py pz area z maxSpeed minAlpha maxAlpha L1end".split())
+            for i in range(prepare.STEPS+1):
+                t = i*prepare.DT
+                writer.writerow([t, 0.01377942046692934, 123, 0, 0, 100, 1+t,
+                                 0.5+10*t, 10, 0, 1, 0 if i == prepare.STEPS else "NA"])
+        _, metrics = review.measure(file)
+        self.assertEqual(metrics["absZDrift_m"], 0)
+        self.assertEqual(metrics["momentumRel"], 0)
+        self.assertAlmostEqual(metrics["areaDelta0_m2"], 0.1)
+        self.assertAlmostEqual(metrics["areaDeltaFirst_m2"], 0.1-prepare.DT)
+        original = file.read_text()
+        for invalid in [original.rsplit("\n", 2)[0], original.replace("0.0\t", "nan\t", 1),
+                        original.replace("0.0\t", "0.01\t", 1)]:
+            file.write_text(invalid)
+            with self.assertRaises(ValueError):
+                review.measure(file)
+
+
+if __name__ == "__main__":
+    unittest.main()
