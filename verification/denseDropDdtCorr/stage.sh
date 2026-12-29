@@ -21,7 +21,11 @@ mkdir -p "$FOAM_USER_LIBBIN" "$FOAM_USER_APPBIN"
     hostname
     module list 2>&1
     echo "$WM_PROJECT_DIR $WM_OPTIONS $WM_PROJECT_USER_DIR"
-    git -C "$WM_PROJECT_DIR" rev-parse HEAD || foamVersion
+    if [[ -e "$WM_PROJECT_DIR/.git" ]]; then
+        git -C "$WM_PROJECT_DIR" rev-parse HEAD
+    fi
+    blockMesh -help 2>&1 | grep -E '^(Using|Build|Arch):'
+    sha256sum "$FOAM_LIBBIN/libOpenFOAM.so" "$FOAM_LIBBIN/sys-openmpi/libPstream.so"
     g++ --version
     python3 --version
     command -v wmake blockMesh setAlphaField setFields setExprFields srun sbatch

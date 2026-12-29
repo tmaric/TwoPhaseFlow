@@ -1,6 +1,11 @@
 # Source from the frozen study with ROOT set to the absolute campaign directory.
 # The same environment is used for compilation, initialization and both solvers.
 module purge || return 1
+# Lichtenberg changed the default stack in December 2026. Match libPstream.
+stack=/shared/spmodules_2026_01/linux-rhel9-x86_64/Core
+if [[ -d "$stack" ]]; then
+    module use "$stack" || return 1
+fi
 module load gcc/11.5.0-z7mc openmpi/4.1.8-6xzv || return 1
 export WM_COMPILER_TYPE=system WM_MPLIB=SYSTEMOPENMPI
 source "$HOME/OpenFOAM/OpenFOAM-v2512/etc/bashrc" || return 1
