@@ -4,7 +4,10 @@ import hashlib
 import math
 from pathlib import Path
 import sys
-from prepare import DT, STEPS
+from prepare import N, DT, STEPS
+
+# Measured once on the frozen NewU template with setAlphaField v2512.
+INITIAL_VOLUME = {32: 0.01377942046692934, 48: 0.01397343424218111, 64: 0.01404666472617781}
 
 
 def require(test, reason):
@@ -35,7 +38,7 @@ def measure(path):
         point["p"] = math.sqrt(sum(point[k]**2 for k in ("px", "py", "pz")))
         data.append(point)
     start, first, last = data[0], data[1], data[-1]
-    require(start["p"] > 0 and abs(start["volume"] - 0.01377942046692934) < 1e-8,
+    require(start["p"] > 0 and abs(start["volume"] - INITIAL_VOLUME[N]) < 1e-8,
             "unexpected initial state")
     require(last["L1end"] >= 0, "missing final alpha error")
     # The paper notebook normalizes with the first output sample. Report it

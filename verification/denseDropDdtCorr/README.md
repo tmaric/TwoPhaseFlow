@@ -145,3 +145,23 @@ in kg/m³, plus the minimum and maximum transported density. It samples the
 field passed to the momentum equation, before the end-of-step reset.
 The review script requires all 320 x 3 samples in order. Check extrema and
 negative iterations before interpreting the final reset-based diagnostics.
+
+## Grid refinement at nominal Co = 0.1
+
+The optional third argument selects N (32 by default, 48 or 64). The
+fourth argument names a frozen shared-flux build in the same scratch
+directory. For example, after checking the N=32 campaign, stage each pair
+from the study directory and inspect the printed plans before submission.
+
+```bash
+bash stage.sh drop64-shared-01 shared-flux 64 drop32-shared-01
+bash stage.sh drop48-shared-01 shared-flux 48 drop32-shared-01
+```
+
+Staging verifies the archived checksums, solver sources, diagnostics and
+OpenFOAM libraries before copying the binaries. Each grid has 2 N^3 cells.
+Use the frozen `python3 -B study/review.py .` inside each campaign so that
+the time and sample checks use its own `study/resolution`. At 0.1 s expect
+10 N steps and 30 N pre-reset density samples per case. Compare each final
+PLIC area with that grid's own initial area. Keep the first recorded time
+step as a separate reference when comparing with the archived notebook.

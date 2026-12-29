@@ -55,6 +55,8 @@ class TestStudy(unittest.TestCase):
     def test_plan(self):
         cases = (prepare.HERE/"cases.tsv").read_text().splitlines(True)
         (self.root/"revision").write_text("0123456789\n")
+        (self.root/"study").mkdir()
+        (self.root/"study/resolution").write_text("64\n")
         for mode, subset, last in [("paper", cases, 3), ("shared-flux", cases[2:], 1),
                                    ("shared-flux", cases, None)]:
             (self.root/"mode").write_text(mode+"\n")
@@ -69,7 +71,18 @@ class TestStudy(unittest.TestCase):
             else:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"--array=0-{last} ", result.stdout)
+                self.assertIn("--job-name=tpf-ddt64-01234567", result.stdout)
             self.assertFalse((self.root/"submit.intent").exists())
+
+    def test_refinements(self):
+        for n in (48, 64):
+            case = self.root/str(n)
+            prepare.materialize(case, n)
+            self.assertIn(f"{n} {n} {2*n}", (case/"system/blockMeshDict").read_text())
+            self.assertIn(f"deltaT {0.1/(10*n)};", (case/"system/controlDict").read_text())
+            self.assertIn(f"sqrt(3)*1/{n}", (case/"system/setExprFieldsDict").read_text())
+        with self.assertRaises(ValueError):
+            prepare.materialize(self.root/"invalid", 0)
 
     def test_batch(self):
         pairs = (prepare.HERE/"cases.tsv").read_text().splitlines()

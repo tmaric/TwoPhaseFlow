@@ -14,7 +14,9 @@ case "$(cat mode)" in
     *) exit 2 ;;
 esac
 account=${SLURM_ACCOUNT:-special00004}
-job="tpf-ddt32-$(cut -c1-8 revision)"
+n=$(cat study/resolution)
+[[ "$n" =~ ^(32|48|64)$ ]]
+job="tpf-ddt$n-$(cut -c1-8 revision)"
 cmd=(sbatch --parsable --no-requeue --job-name="$job" --account="$account"
      --array="0-$last" --nodes=1 --ntasks=1 --cpus-per-task=1 --mem-per-cpu=3600
      --time=24:00:00 --output=slurm-%A_%a.log study/run.sbatch)

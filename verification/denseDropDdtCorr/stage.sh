@@ -3,9 +3,20 @@
 set -eo pipefail
 cd "$(dirname "$0")"
 mode=${2:-paper}
-[[ $# -ge 1 && $# -le 2 && "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ &&
+n=${3:-32}
+baseline=${4:-}
+[[ $# -ge 1 && $# -le 4 && "$n" =~ ^(32|48|64)$ && "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ &&
    ( "$mode" == paper || "$mode" == shared-flux ) ]] ||
-    { echo "Usage: $0 CAMPAIGN [paper|shared-flux]" >&2; exit 2; }
+    { echo "Usage: $0 CAMPAIGN [paper|shared-flux] [32|48|64] [REUSE_BUILD]" >&2; exit 2; }
+if [[ -n "$baseline" ]]; then
+    [[ "$mode" == shared-flux && "$baseline" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+    base="/work/scratch/$USER/TwoPhaseFlow-density-ratio/$baseline"
+    (cd "$base"; sha256sum --quiet -c manifest.sha256 frozen.sha256)
+    [[ "$(cat "$base/mode")" == shared-flux ]]
+    cmp "$base/study/metrics.H" metrics.H
+    cmp "$base/study/environment.sh" environment.sh
+    git diff --quiet "$(cat "$base/revision")" HEAD -- ../../solver/interIsoRhoFoam ../../src/VoF
+fi
 [[ -d "/work/scratch/$USER" ]] || { echo "Use a Lichtenberg login node" >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "Commit or set aside local edits first" >&2; exit 1; }
 ROOT="/work/scratch/$USER/TwoPhaseFlow-density-ratio/$1"
@@ -15,6 +26,7 @@ echo "$ROOT"
 git rev-parse HEAD > "$ROOT/revision"
 mkdir "$ROOT/study"
 echo "$mode" > "$ROOT/mode"
+echo "$n" > "$ROOT/study/resolution"
 if [[ "$mode" == shared-flux ]]; then
     grep '^interIsoRhoFoam[[:space:]]' cases.tsv > "$ROOT/cases.tsv"
 else
@@ -39,14 +51,24 @@ mkdir -p "$FOAM_USER_LIBBIN" "$FOAM_USER_APPBIN"
     command -v wmake blockMesh setAlphaField setFields setExprFields srun sbatch
 } > "$ROOT/environment"
 python3 prepare.py "$mode" "$ROOT/src-paper"
-python3 prepare.py case "$ROOT/initial"
+python3 prepare.py case "$ROOT/initial" "$n"
 cd "$ROOT"
 (
     cd src-paper
-    wmake -j 4 libso src/VoF
-    wmake -j 4 libso src/surfaceForces
+    if [[ -n "$baseline" ]]; then
+        diff -u <(grep -E 'libOpenFOAM|libPstream' "$base/environment") \
+                <(grep -E 'libOpenFOAM|libPstream' "$ROOT/environment")
+        # Require byte-identical uncompiled inputs for the archived executable.
+        find src/VoF solver/interIsoRhoFoam -type f -print0 |
+            while IFS= read -r -d '' file; do cmp "$file" "$base/src-paper/$file"; done
+        cp -a "$base/foam/." "$ROOT/foam/"
+        echo "Reused build from $base revision $(cat "$base/revision")" >> "$ROOT/environment"
+    else
+        wmake -j 4 libso src/VoF
+        wmake -j 4 libso src/surfaceForces
+    fi
     for solver in $(cut -f1 ../cases.tsv | sort -u); do
-        wmake "solver/$solver"
+        if [[ -z "$baseline" ]]; then wmake "solver/$solver"; fi
         bin="$FOAM_USER_APPBIN/$solver"
         "$bin" -help > "../help.$solver"
         grep -q 'noDdtCorr' "../help.$solver"
@@ -69,10 +91,16 @@ cd "$ROOT"
     [[ "$patches" == "back bottom front left right top" ]]
     [[ "$(foamDictionary system/fvSchemes -entry 'divSchemes/div(rhoPhi,U)' -value)" == 'Gauss upwind' ]]
     [[ "$(foamDictionary system/fvSchemes -entry ddtSchemes/default -value)" == Euler ]]
-    grep -q 'nCells: *65536' ../log.blockMesh
-    grep -q 'Selected 480/65536 cells' ../log.setFields
-    grep -q 'Set 608 of 65536 values' ../log.setExprFields
-    grep -q 'sum(alpha\*V):0.01377942' ../log.setAlphaField
+    case "$n" in
+        32) core=480; shell=608; volume=0.01377942 ;;
+        48) core=1568; shell=1448; volume=0.01397343 ;;
+        64) core=3648; shell=2360; volume=0.01404666 ;;
+    esac
+    cells=$((2*n*n*n))
+    grep -Eq "nCells: +$cells$" ../log.blockMesh
+    grep -Fq "Selected $core/$cells cells" ../log.setFields
+    grep -Fq "Set $shell of $cells values" ../log.setExprFields
+    grep -Fq "sum(alpha*V):$volume" ../log.setAlphaField
 )
 find initial foam study -type f -print0 | sort -z | xargs -0 sha256sum > frozen.sha256
 sha256sum mode revision environment cases.tsv frozen.sha256 > manifest.sha256

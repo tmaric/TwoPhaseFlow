@@ -11,7 +11,11 @@ PAPER = "6461266aa379d85e42efd8edb3393fa6fd923ad1"
 FIX = "aa52a1dad05db5c642e0e8fb2f32a6626ce7c208"
 CASE = "run/rhoVoF/translatingDropletInQuiescentFluid3D"
 SOLVERS = {"interFlow": "interFlow.C", "interIsoRhoFoam": "interIsoRhoFoam.cpp"}
-N = 32
+# Staging writes this file into the frozen study before any case setup.
+RESOLUTION = HERE/"resolution"
+N = int(RESOLUTION.read_text()) if RESOLUTION.is_file() else 32
+if N not in (32, 48, 64):
+    raise ValueError(f"unsupported resolution {N}")
 STEPS = 10*N
 DT = 0.1/STEPS
 SCHEME = "upwind"
@@ -60,9 +64,12 @@ def sources(root, shared=False):
         once(folder/"pEqn.H", term, "useDdtCorr\n      ? "+term+"\n      : fvc::flux(HbyA)")
 
 
-def materialize(root):
+def materialize(root, n=N):
+    if n not in (32, 48, 64):
+        raise ValueError(f"unsupported resolution {n}")
     root.mkdir()
-    values = dict(resolution=N, end_time="0.1", delta_t=1/(10*N), CFL_num="0.1",
+    dt = 0.1/(10*n)
+    values = dict(resolution=n, end_time="0.1", delta_t=1/(10*n), CFL_num="0.1",
                   write_interval="0.002", fluxSchemes=SCHEME, timeSchemes="Euler",
                   x_centre="0.500007", y_centre="0.500007", z_centre="0.500007",
                   radius="0.150001", x_velocity=0, y_velocity=0, z_velocity=10,
@@ -80,12 +87,12 @@ def materialize(root):
         if out.name == "controlDict":
             # Use in-solver observers in place of coded and visualization objects.
             text = text.split("// --- Function objects")[0]
-            text, count = re.subn(r'deltaT\s+#calc\s+"[^"]+";', f"deltaT {DT};", text)
+            text, count = re.subn(r'deltaT\s+#calc\s+"[^"]+";', f"deltaT {dt};", text)
             if count != 1:
                 raise ValueError("unexpected controlDict")
         if out.name == "blockMeshDict":
             text = re.sub(r'#calc "int\(@!resolution!@\*([12])\)"',
-                          lambda m: str(N*int(m[1])), text)
+                          lambda m: str(n*int(m[1])), text)
         if out.name == "fvSolution":
             text = re.sub(r"/\*\s*PIMPLE\b.*?\*/", "", text, flags=re.S)
         text = re.sub(r"@!(\w+)!@", lambda m: str(values[m[1]]), text)
@@ -95,9 +102,11 @@ def materialize(root):
 
 
 if __name__ == "__main__":
-    action, path = sys.argv[1:]
+    action, path, *args = sys.argv[1:]
+    if args and (len(args) != 1 or action != "case"):
+        sys.exit("Only case preparation accepts a resolution")
     if action == "case":
-        materialize(Path(path))
+        materialize(Path(path), int(args[0]) if args else N)
     elif action in ("paper", "sources", "shared-flux"):
         sources(Path(path), shared=action == "shared-flux")
     else:
