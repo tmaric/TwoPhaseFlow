@@ -34,6 +34,8 @@ sbatch --test-only "${cmd[@]:1}" > scheduler.check 2>&1 || { cat scheduler.check
     printf '\n'
 } > submit.intent
 "${cmd[@]}" > submit.response 2> submit.stderr || { cat submit.stderr; exit 1; }
-response=$(cat submit.response)
+# Lichtenberg's Slurm plugin writes informational records to stdout.
+# Keep the raw response and require exactly one parsable job ID.
+response=$(sed '/^sbatch: slurm_job_submit: \[I\] /d' submit.response)
 [[ "$response" =~ ^([0-9]+)(\;[^[:space:]]+)?$ ]] || { echo "Check submit.response before any further action"; exit 1; }
 echo "${BASH_REMATCH[1]}" | tee job.id
