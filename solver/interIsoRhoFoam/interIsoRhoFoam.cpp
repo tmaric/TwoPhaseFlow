@@ -93,6 +93,12 @@ int main(int argc, char *argv[])
         "Euler, CrankNicolson"
     );
 
+    argList::addBoolOption
+    (
+        "monitorRhoConsistency",
+        "Log the maximum cell density mismatch before the reset on each outer iteration"
+    );
+
     // TODO (TT): Does not work with CMake yet.
     #include "postProcess.H"
 
@@ -197,6 +203,8 @@ int main(int argc, char *argv[])
             // what we have:
             //
 //             rhoPhi = (rho1 - rho2)*advector.alphaPhi() + rho2*phi;
+            // Preserve the bounded geometric mass flux from alphaEqn.H.
+            // Retain the face-area reconstruction for comparison only.
             #include "computeRhof.H"
 
 // ######   compare the difference between alphaPhi from isoAdvector and alphaf*phi
@@ -297,6 +305,26 @@ int main(int argc, char *argv[])
             // but mixture.correct() also overwrites muf, so we need our muf 
 //            muf == alphaf*rho1*nu1 + (1 - alphaf)*rho2*nu2;
 
+
+            // Measure the density used by UEqn, before the end-of-step reset.
+            // Neither the pressure loop nor the turbulence correction transports rho.
+            if (args.found("monitorRhoConsistency"))
+            {
+                const scalarField& a = alpha1.primitiveField();
+                const scalarField& r = rho.primitiveField();
+                const scalarField defect
+                (
+                    r - (a*rho1.value() + (scalar(1) - a)*rho2.value())
+                );
+                const scalar maxAbs = gMax(mag(defect));
+                const scalar minRho = gMin(r);
+                const scalar maxRho = gMax(r);
+                Info<< "rhoConsistency step=" << runTime.timeIndex()
+                    << " outer=" << pimple.corr()
+                    << " maxAbs=" << maxAbs
+                    << " minRho=" << minRho
+                    << " maxRho=" << maxRho << endl;
+            }
 
             if (pimple.frozenFlow())
             {

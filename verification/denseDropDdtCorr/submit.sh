@@ -4,11 +4,19 @@ set -euo pipefail
 action=${1:-plan}
 [[ "$action" == plan || "$action" == submit ]]
 sha256sum -c --quiet manifest.sha256 frozen.sha256
-[[ "$(wc -l < cases.tsv)" == 4 ]]
+case "$(cat mode)" in
+    paper)
+        cmp cases.tsv <(printf 'interFlow\ton\ninterFlow\toff\ninterIsoRhoFoam\ton\ninterIsoRhoFoam\toff\n')
+        last=3 ;;
+    shared-flux)
+        cmp cases.tsv <(printf 'interIsoRhoFoam\ton\ninterIsoRhoFoam\toff\n')
+        last=1 ;;
+    *) exit 2 ;;
+esac
 account=${SLURM_ACCOUNT:-special00004}
 job="tpf-ddt32-$(cut -c1-8 revision)"
 cmd=(sbatch --parsable --no-requeue --job-name="$job" --account="$account"
-     --array=0-3 --nodes=1 --ntasks=1 --cpus-per-task=1 --mem-per-cpu=3600
+     --array="0-$last" --nodes=1 --ntasks=1 --cpus-per-task=1 --mem-per-cpu=3600
      --time=24:00:00 --output=slurm-%A_%a.log study/run.sbatch)
 cat cases.tsv
 printf '%q ' "${cmd[@]}"

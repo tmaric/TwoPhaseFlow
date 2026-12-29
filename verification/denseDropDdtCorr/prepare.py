@@ -28,7 +28,7 @@ def once(file, old, new):
     file.write_text(data.replace(old, new))
 
 
-def sources(root):
+def sources(root, shared=False):
     root.mkdir()
     with sp.Popen(["git", "-C", REPO, "archive", PAPER, "src/VoF",
                    "src/surfaceForces", *["solver/"+s for s in SOLVERS]],
@@ -38,6 +38,11 @@ def sources(root):
             raise RuntimeError("git archive failed")
     header = "solver/interIsoRhoFoam/processorBC.H"
     (root/header).write_bytes(git("show", FIX+":"+header))
+    if shared:
+        # Keep the original VoF library and all other paper sources pinned.
+        for filename in ("computeRhof.H", "interIsoRhoFoam.cpp"):
+            path = Path("solver/interIsoRhoFoam") / filename
+            shutil.copyfile(REPO/path, root/path)
     for solver, name in SOLVERS.items():
         folder = root/"solver"/solver
         main = folder/name
@@ -90,4 +95,10 @@ def materialize(root):
 
 
 if __name__ == "__main__":
-    {"sources": sources, "case": materialize}[sys.argv[1]](Path(sys.argv[2]))
+    action, path = sys.argv[1:]
+    if action == "case":
+        materialize(Path(path))
+    elif action in ("paper", "sources", "shared-flux"):
+        sources(Path(path), shared=action == "shared-flux")
+    else:
+        sys.exit("Unknown preparation mode")

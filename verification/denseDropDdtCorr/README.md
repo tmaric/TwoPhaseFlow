@@ -117,3 +117,31 @@ and lower centroid error with the switch off, without loss of conservation
 or boundedness, support reduced deformation on this grid. Mixed outcomes
 or unchanged errors do not establish that conclusion. No independent
 replicates or discretization uncertainty estimates are available here.
+
+## Repeat the auxiliary solver with a shared flux
+
+The default `paper` mode above still stages all four archived cases. To test
+the effect of removing the face-area overwrite, run the following from the
+study directory on Lichtenberg, with a new campaign name.
+
+```bash
+bash stage.sh drop32-shared-01 shared-flux
+cd "/work/scratch/$USER/TwoPhaseFlow-density-ratio/drop32-shared-01"
+cat revision mode cases.tsv
+bash study/submit.sh plan
+```
+
+This mode stages only the two interIsoRhoFoam runs. It overlays the current
+solver main and computeRhof.H on the pinned sources. Keep the extra PLIC
+reconstruction in both versions. The auxiliary equation and momentum now
+use the mass flux returned by getRhoPhi for the actual advection step.
+The only difference between the two new runs is the ddtCorr switch.
+
+Before submitting, compare all `initial/` hashes with the original campaign.
+Use the same guarded submission and accounting procedure as above with two
+array tasks. The option `-monitorRhoConsistency` logs the maximum absolute
+cell difference between transported density and alpha*rho1+(1-alpha)*rho2
+in kg/m³, plus the minimum and maximum transported density. It samples the
+field passed to the momentum equation, before the end-of-step reset.
+The review script requires all 320 x 3 samples in order. Check extrema and
+negative iterations before interpreting the final reset-based diagnostics.

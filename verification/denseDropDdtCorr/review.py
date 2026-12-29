@@ -55,9 +55,28 @@ def measure(path):
     }
 
 
+def consistency(log):
+    """Check all three outer iterations of each Euler step before the reset."""
+    rows = []
+    for line in log:
+        if not line.startswith("rhoConsistency "):
+            continue
+        fields = dict(pair.split("=", 1) for pair in line.split()[1:])
+        step, outer = int(fields["step"]), int(fields["outer"])
+        require((step, outer) == (len(rows)//3+1, len(rows)%3+1),
+                f"unexpected density sample at step {step}, outer {outer}")
+        error, low, high = (float(fields[k]) for k in ("maxAbs", "minRho", "maxRho"))
+        require(all(math.isfinite(x) for x in (error, low, high)) and error >= 0 and low <= high,
+                f"invalid density sample at step {step}, outer {outer}")
+        rows.append((step, outer, error, low, high))
+    require(len(rows) == 3*STEPS, f"found {len(rows)} density samples, expected {3*STEPS}")
+    return rows
+
+
 def review(root):
     verify(root, "manifest.sha256")
     verify(root, "frozen.sha256")
+    shared = (root/"mode").exists() and (root/"mode").read_text().strip() == "shared-flux"
     pairs = {}
     failed = False
     for line in (root/"cases.tsv").read_text().splitlines():
@@ -72,6 +91,14 @@ def review(root):
             require(f"denseDrop ddtCorr={state}" in log, "wrong or missing switch")
             require("End" in log, "missing solver termination record")
             initial, metrics = measure(case/"metrics.tsv")
+            if shared:
+                samples = consistency(log)
+                metrics.update(
+                    rhoMaxAbs=max(row[2] for row in samples),
+                    rhoMin=min(row[3] for row in samples),
+                    rhoMax=max(row[4] for row in samples),
+                    negativeIterations=sum(row[3] < 0 for row in samples),
+                )
             pairs.setdefault(solver, {})[state] = (initial, metrics)
             if len(pairs) == 1 and len(pairs[solver]) == 1:
                 print("case", *metrics, sep="\t")

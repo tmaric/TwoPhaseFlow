@@ -6,6 +6,8 @@ sha256sum -c --quiet manifest.sha256 frozen.sha256
 source "$ROOT/study/environment.sh"
 set -eu
 [[ "${SLURM_NTASKS:-0}" == 1 && "$SLURM_ARRAY_TASK_ID" =~ ^[0-3]$ ]]
+mode=$(cat mode)
+[[ "$mode" == paper || ( "$mode" == shared-flux && "$SLURM_ARRAY_TASK_ID" -lt 2 ) ]]
 read -r solver state < <(sed -n "$((SLURM_ARRAY_TASK_ID+1))p" cases.tsv)
 [[ "$solver" == interFlow || "$solver" == interIsoRhoFoam ]]
 [[ "$state" == on || "$state" == off ]]
@@ -16,6 +18,10 @@ cd "$caseDir"
 trap 'echo $? > native.exit' EXIT
 args=()
 if [[ "$solver" == interIsoRhoFoam ]]; then args+=(-tScheme Euler); fi
+if [[ "$mode" == shared-flux ]]; then
+    [[ "$solver" == interIsoRhoFoam ]]
+    args+=(-monitorRhoConsistency)
+fi
 if [[ "$state" == off ]]; then args+=(-noDdtCorr); fi
 cmd=(srun --ntasks=1 "$FOAM_USER_APPBIN/$solver" "${args[@]}")
 {

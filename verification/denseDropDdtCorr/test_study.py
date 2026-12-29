@@ -1,6 +1,7 @@
 """Preparation and bookkeeping checks. Never run flow solvers or sbatch."""
 import csv
 from pathlib import Path
+import subprocess as sp
 import tempfile
 import unittest
 
@@ -25,6 +26,50 @@ class TestStudy(unittest.TestCase):
                 "\n      : fvc::flux(HbyA)", "")
             self.assertEqual(restored, prepare.git("show", prepare.PAPER+":"+f).decode())
         self.assertIn("Pstream::parRun()", (sources/"solver/interIsoRhoFoam/processorBC.H").read_text())
+
+    def test_shared_flux(self):
+        old, new = self.root/"old", self.root/"new"
+        prepare.sources(old)
+        prepare.sources(new, shared=True)
+        changed = {f.relative_to(old).as_posix() for f in old.rglob("*")
+                   if f.is_file() and f.read_bytes() != (new/f.relative_to(old)).read_bytes()}
+        self.assertEqual(changed, {"solver/interIsoRhoFoam/computeRhof.H",
+                                   "solver/interIsoRhoFoam/interIsoRhoFoam.cpp"})
+        path = "solver/interIsoRhoFoam/computeRhof.H"
+        self.assertEqual((old/path).read_text().replace("rhoPhi == rhof*phi;\n", ""),
+                         (new/path).read_text())
+        folder = new/"solver/interIsoRhoFoam"
+        self.assertIn("rhoPhi = advector.getRhoPhi", (folder/"alphaEqn.H").read_text())
+        main = (folder/"interIsoRhoFoam.cpp").read_text()
+        self.assertLess(main.index("rhoEqn.solve();"), main.index("rhoConsistency step="))
+        self.assertLess(main.index("rhoConsistency step="), main.index("// Reset the density"))
+
+    def test_density_samples(self):
+        log = [f"rhoConsistency step={i//3+1} outer={i%3+1} maxAbs=1e-9 minRho=1 maxRho=1e6"
+               for i in range(3*prepare.STEPS)]
+        self.assertEqual(review.consistency(log)[-1], (320, 3, 1e-9, 1, 1e6))
+        for bad in (log[:-1], log[1:], [log[0]]+log, [log[0].replace('1e-9', 'nan')]+log[1:]):
+            with self.assertRaises(ValueError):
+                review.consistency(bad)
+
+    def test_plan(self):
+        cases = (prepare.HERE/"cases.tsv").read_text().splitlines(True)
+        (self.root/"revision").write_text("0123456789\n")
+        for mode, subset, last in [("paper", cases, 3), ("shared-flux", cases[2:], 1),
+                                   ("shared-flux", cases, None)]:
+            (self.root/"mode").write_text(mode+"\n")
+            (self.root/"cases.tsv").write_text("".join(subset))
+            for filename in ("manifest.sha256", "frozen.sha256"):
+                (self.root/filename).write_bytes(sp.check_output(
+                    ["sha256sum", "revision", "mode", "cases.tsv"], cwd=self.root))
+            result = sp.run(["bash", prepare.HERE/"submit.sh", "plan"], cwd=self.root,
+                            capture_output=True, text=True)
+            if last is None:
+                self.assertNotEqual(result.returncode, 0)
+            else:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"--array=0-{last} ", result.stdout)
+            self.assertFalse((self.root/"submit.intent").exists())
 
     def test_batch(self):
         pairs = (prepare.HERE/"cases.tsv").read_text().splitlines()

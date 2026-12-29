@@ -2,7 +2,10 @@
 # Build and initialize once, without starting either solver.
 set -eo pipefail
 cd "$(dirname "$0")"
-[[ $# == 1 && "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Usage: $0 CAMPAIGN" >&2; exit 2; }
+mode=${2:-paper}
+[[ $# -ge 1 && $# -le 2 && "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ &&
+   ( "$mode" == paper || "$mode" == shared-flux ) ]] ||
+    { echo "Usage: $0 CAMPAIGN [paper|shared-flux]" >&2; exit 2; }
 [[ -d "/work/scratch/$USER" ]] || { echo "Use a Lichtenberg login node" >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "Commit or set aside local edits first" >&2; exit 1; }
 ROOT="/work/scratch/$USER/TwoPhaseFlow-density-ratio/$1"
@@ -11,7 +14,12 @@ mkdir "$ROOT"
 echo "$ROOT"
 git rev-parse HEAD > "$ROOT/revision"
 mkdir "$ROOT/study"
-cp cases.tsv "$ROOT/"
+echo "$mode" > "$ROOT/mode"
+if [[ "$mode" == shared-flux ]]; then
+    grep '^interIsoRhoFoam[[:space:]]' cases.tsv > "$ROOT/cases.tsv"
+else
+    cp cases.tsv "$ROOT/"
+fi
 cp prepare.py metrics.H environment.sh run.sbatch submit.sh review.py "$ROOT/study/"
 source "$ROOT/study/environment.sh"
 set -eu
@@ -30,14 +38,14 @@ mkdir -p "$FOAM_USER_LIBBIN" "$FOAM_USER_APPBIN"
     python3 --version
     command -v wmake blockMesh setAlphaField setFields setExprFields srun sbatch
 } > "$ROOT/environment"
-python3 prepare.py sources "$ROOT/src-paper"
+python3 prepare.py "$mode" "$ROOT/src-paper"
 python3 prepare.py case "$ROOT/initial"
 cd "$ROOT"
 (
     cd src-paper
     wmake -j 4 libso src/VoF
     wmake -j 4 libso src/surfaceForces
-    for solver in interFlow interIsoRhoFoam; do
+    for solver in $(cut -f1 ../cases.tsv | sort -u); do
         wmake "solver/$solver"
         bin="$FOAM_USER_APPBIN/$solver"
         "$bin" -help > "../help.$solver"
@@ -46,7 +54,11 @@ cd "$ROOT"
         grep -F "libVoF.so => $FOAM_USER_LIBBIN/" "../ldd.$solver"
         if grep -F 'not found' "../ldd.$solver"; then exit 1; fi
     done
-    grep -F "libsurfaceForces.so => $FOAM_USER_LIBBIN/" ../ldd.interFlow
+    if [[ "$mode" == paper ]]; then
+        grep -F "libsurfaceForces.so => $FOAM_USER_LIBBIN/" ../ldd.interFlow
+    else
+        grep -q 'monitorRhoConsistency' ../help.interIsoRhoFoam
+    fi
 ) > log.build 2>&1
 (
     cd initial
@@ -63,5 +75,5 @@ cd "$ROOT"
     grep -q 'sum(alpha\*V):0.01377942' ../log.setAlphaField
 )
 find initial foam study -type f -print0 | sort -z | xargs -0 sha256sum > frozen.sha256
-sha256sum revision environment cases.tsv frozen.sha256 > manifest.sha256
+sha256sum mode revision environment cases.tsv frozen.sha256 > manifest.sha256
 bash study/submit.sh plan

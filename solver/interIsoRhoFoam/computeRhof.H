@@ -149,4 +149,3 @@ Info<< "### display alphaf: "
 
 rhof == alphaf*rho1 + (1 - alphaf)*rho2;
 //muf == alphaf*rho1*nu1 + (1 - alphaf)*rho2*nu2;
-rhoPhi == rhof*phi;
