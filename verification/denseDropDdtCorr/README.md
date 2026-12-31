@@ -165,3 +165,47 @@ the time and sample checks use its own `study/resolution`. At 0.1 s expect
 10 N steps and 30 N pre-reset density samples per case. Compare each final
 PLIC area with that grid's own initial area. Keep the first recorded time
 step as a separate reference when comparing with the archived notebook.
+
+## Testing the translated field at N = 96 and 128
+
+The question is whether setting ddtCorr off still reduces the volume-normalized
+L1 error at each resolution and whether the two finest local slopes approach
+two. Hold the density ratio at 1e6, nominal Co at 0.1, and T at 0.1 s. Use
+the same initial discrete field on both sides of each pair. The exact
+translation is 1 m along z. Compare with the serial N = 32, 48, 64 series.
+
+Stage the two MPI pairs on Lichtenberg with the existing N = 32 library and
+the previously verified snapshotArea utility under area-check-60019582.
+The N = 128 stage checks and copies the N = 96 executable.
+
+```bash
+bash stage.sh drop96-shared-01 shared-flux 96 drop32-shared-01
+bash stage.sh drop128-shared-01 shared-flux 128 drop96-shared-01
+```
+
+Check each printed plan, then use the same guarded submission and review
+commands as above. The N = 96 tasks use 32 ranks on one node and request
+24 h. The N = 128 tasks use 64 ranks on one node and request 48 h. They
+run 960 and 1280 steps respectively. Verify each array with its recorded
+job ID, including all 2880 or 3840 pre-reset outer samples per task.
+The final alpha.water, U and phi are reconstructed after MPI termination.
+Each case contains two separate snapshotArea logs and a result checksum file.
+
+The MPI build replaces only the serial observer and the startup projection
+in the staged shared-flux solver. The observer checks ownership of the
+Cartesian cells and gathers the initial field once by global cell position.
+The initial OpenFOAM v2512 CorrectPhi equation sets local cell zero on
+each rank. The staged template uses local cell zero on the master rank
+only. A local four-rank, two-step N = 32 check with ddtCorr enabled gave
+a peak density mismatch of 0.04182 kg/m³ before this change and below
+4e-10 kg/m³ afterwards. The corrected area and centroid agreed with the
+serial observations within 1e-14 in SI units at these steps. This check
+does not establish decomposition independence over a complete trajectory.
+The underlying OpenFOAM installation and the production solver in the
+repository remain untouched.
+
+Check the final L1 error independently from the reconstructed alpha.water
+by shifting the original array by N^3 cells modulo 2 N^3. Compute each
+local slope as log(E_coarse / E_fine) / log(N_fine / N_coarse). Distinguish
+the execution change across N = 64 to 96 and the combined space and time
+refinement when reporting the slopes.

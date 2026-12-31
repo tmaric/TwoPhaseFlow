@@ -1,5 +1,6 @@
 """Materialize the pinned solver and NewU case without modifying either checkout."""
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess as sp
@@ -14,8 +15,9 @@ SOLVERS = {"interFlow": "interFlow.C", "interIsoRhoFoam": "interIsoRhoFoam.cpp"}
 # Staging writes this file into the frozen study before any case setup.
 RESOLUTION = HERE/"resolution"
 N = int(RESOLUTION.read_text()) if RESOLUTION.is_file() else 32
-if N not in (32, 48, 64):
+if N not in (32, 48, 64, 96, 128):
     raise ValueError(f"unsupported resolution {N}")
+MPI_GRID = {96: (4,4,2), 128: (4,4,4)}
 STEPS = 10*N
 DT = 0.1/STEPS
 SCHEME = "upwind"
@@ -32,7 +34,29 @@ def once(file, old, new):
     file.write_text(data.replace(old, new))
 
 
-def sources(root, shared=False):
+def parallel_projection(folder):
+    # v2512 CorrectPhi imposes a reference at cell 0 on every rank.
+    # Preserve the serial single gauge in the static-mesh startup projection.
+    impl = Path(os.environ["WM_PROJECT_DIR"])/"src/finiteVolume/cfdTools/general/CorrectPhi/CorrectPhi.C"
+    source = impl.read_text()
+    body = source.split("template<class RAUfType, class DivUType>", 1)[1]
+    body = body.split("template<class RAUfType, class DivRhoUType>", 1)[0].strip()
+    if body.count("pcorrEqn.setReference(0, 0);") != 1 or not body.endswith("}"):
+        raise ValueError("unexpected OpenFOAM CorrectPhi implementation")
+    body = body.replace("void Foam::CorrectPhi", "void denseDropProject")
+    body = body.replace("pcorrEqn.setReference(0, 0);",
+                        "pcorrEqn.setReference(Pstream::master() ? 0 : -1, 0);")
+    banner = source[:source.index('#include')]
+    (folder/"denseDropProject.H").write_text(
+        banner+"namespace Foam {\ntemplate<class RAUfType, class DivUType>\n"+body+"\n}\n")
+    once(folder/"interIsoRhoFoam.cpp", '#include "CorrectPhi.H"',
+         '#include "CorrectPhi.H"\n#include "denseDropProject.H"')
+    once(folder/"initCorrectPhi.H", '#include "correctPhi.H"', (folder/"correctPhi.H").read_text())
+    once(folder/"initCorrectPhi.H", 'CorrectPhi\n(', 'denseDropProject\n(')
+    once(folder/"initCorrectPhi.H", 'CorrectPhi\n    (', 'denseDropProject\n    (')
+
+
+def sources(root, shared=False, parallel=False):
     root.mkdir()
     with sp.Popen(["git", "-C", REPO, "archive", PAPER, "src/VoF",
                    "src/surfaceForces", *["solver/"+s for s in SOLVERS]],
@@ -47,10 +71,12 @@ def sources(root, shared=False):
         for filename in ("computeRhof.H", "interIsoRhoFoam.cpp"):
             path = Path("solver/interIsoRhoFoam") / filename
             shutil.copyfile(REPO/path, root/path)
+    if parallel:
+        parallel_projection(root/"solver/interIsoRhoFoam")
     for solver, name in SOLVERS.items():
         folder = root/"solver"/solver
         main = folder/name
-        shutil.copyfile(HERE/"metrics.H", folder/"denseDropMetrics.H")
+        shutil.copyfile(HERE/("parallelMetrics.H" if parallel else "metrics.H"), folder/"denseDropMetrics.H")
         once(main, '#include "postProcess.H"',
              'argList::addBoolOption("noDdtCorr", "Omit the transient face flux correction");\n'
              '    #include "postProcess.H"')
@@ -65,7 +91,7 @@ def sources(root, shared=False):
 
 
 def materialize(root, n=N):
-    if n not in (32, 48, 64):
+    if n not in (32, 48, 64, 96, 128):
         raise ValueError(f"unsupported resolution {n}")
     root.mkdir()
     dt = 0.1/(10*n)
@@ -99,6 +125,14 @@ def materialize(root, n=N):
         if "@!" in text or (out.name == "controlDict" and '#include "FO' in text):
             raise ValueError(f"unresolved entry in {f}")
         out.write_text(text)
+    if n in MPI_GRID:
+        a, b, c = MPI_GRID[n]
+        (root/"system/decomposeParDict").write_text(
+            "FoamFile\n{\n    version 2.0;\n    format ascii;\n"
+            "    class dictionary;\n    object decomposeParDict;\n}\n"
+            f"numberOfSubdomains {a*b*c};\nmethod simple;\n"
+            f"simpleCoeffs {{ n ({a} {b} {c}); delta 0; }}\n"
+        )
 
 
 if __name__ == "__main__":
@@ -107,7 +141,7 @@ if __name__ == "__main__":
         sys.exit("Only case preparation accepts a resolution")
     if action == "case":
         materialize(Path(path), int(args[0]) if args else N)
-    elif action in ("paper", "sources", "shared-flux"):
-        sources(Path(path), shared=action == "shared-flux")
+    elif action in ("paper", "sources", "shared-flux", "shared-mpi"):
+        sources(Path(path), shared=action in ("shared-flux", "shared-mpi"), parallel=action == "shared-mpi")
     else:
         sys.exit("Unknown preparation mode")

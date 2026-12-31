@@ -1,5 +1,6 @@
 """Preparation and bookkeeping checks. Never run flow solvers or sbatch."""
 import csv
+import os
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -75,14 +76,48 @@ class TestStudy(unittest.TestCase):
             self.assertFalse((self.root/"submit.intent").exists())
 
     def test_refinements(self):
-        for n in (48, 64):
+        for n in (48, 64, 96, 128):
             case = self.root/str(n)
             prepare.materialize(case, n)
             self.assertIn(f"{n} {n} {2*n}", (case/"system/blockMeshDict").read_text())
             self.assertIn(f"deltaT {0.1/(10*n)};", (case/"system/controlDict").read_text())
             self.assertIn(f"sqrt(3)*1/{n}", (case/"system/setExprFieldsDict").read_text())
+            if n>64:
+                ranks = {96:32, 128:64}[n]
+                decomp = (case/"system/decomposeParDict").read_text()
+                self.assertIn(f"numberOfSubdomains {ranks};", decomp)
+                self.assertIn("delta 0;", decomp)
         with self.assertRaises(ValueError):
             prepare.materialize(self.root/"invalid", 0)
+
+    @unittest.skipUnless(os.environ.get("WM_PROJECT_DIR"), "requires OpenFOAM v2512")
+    def test_projection(self):
+        dst = self.root/"src"
+        prepare.sources(dst, shared=True, parallel=True)
+        folder = dst/"solver/interIsoRhoFoam"
+        self.assertIn("pcorrEqn.setReference(Pstream::master() ? 0 : -1, 0);",
+                      (folder/"denseDropProject.H").read_text())
+        self.assertEqual((folder/"initCorrectPhi.H").read_text().count("denseDropProject"), 2)
+        self.assertEqual((folder/"denseDropMetrics.H").read_bytes(),
+                         (prepare.HERE/"parallelMetrics.H").read_bytes())
+        self.assertEqual((folder/"alphaEqn.H").read_bytes(),
+                         prepare.git("show", prepare.PAPER+":solver/interIsoRhoFoam/alphaEqn.H"))
+
+    def test_parallel_plans(self):
+        (self.root/"study").mkdir()
+        (self.root/"revision").write_text("0123456789")
+        (self.root/"mode").write_text("shared-flux")
+        (self.root/"cases.tsv").write_text("interIsoRhoFoam\ton\ninterIsoRhoFoam\toff\n")
+        for n,ranks,wall in [(96,32,"24:00:00"),(128,64,"2-00:00:00")]:
+            (self.root/"study/resolution").write_text(str(n))
+            for filename in ("manifest.sha256", "frozen.sha256"):
+                (self.root/filename).write_bytes(sp.check_output(
+                    ["sha256sum", "revision", "mode", "cases.tsv", "study/resolution"], cwd=self.root))
+            plan = sp.check_output(["bash", prepare.HERE/"submit.sh", "plan"],
+                                   cwd=self.root, text=True)
+            for flag in ("--array=0-1", f"--ntasks={ranks}", f"--time={wall}", "--nodes=1"):
+                self.assertIn(flag+" ", plan)
+            self.assertFalse((self.root/"submit.intent").exists())
 
     def test_batch(self):
         pairs = (prepare.HERE/"cases.tsv").read_text().splitlines()

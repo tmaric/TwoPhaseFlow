@@ -7,7 +7,8 @@ import sys
 from prepare import N, DT, STEPS
 
 # Measured once on the frozen NewU template with setAlphaField v2512.
-INITIAL_VOLUME = {32: 0.01377942046692934, 48: 0.01397343424218111, 64: 0.01404666472617781}
+INITIAL_VOLUME = {32: 0.01377942046692934, 48: 0.01397343424218111, 64: 0.01404666472617781,
+                  96: 0.01409656652187502, 128: 0.01411443177921637}
 
 
 def require(test, reason):
@@ -93,6 +94,10 @@ def review(root):
             log = (case/"log.solver").read_text().splitlines()
             require(f"denseDrop ddtCorr={state}" in log, "wrong or missing switch")
             require("End" in log, "missing solver termination record")
+            if N in (96,128):
+                ranks = {96:32, 128:64}[N]
+                require(f"denseDrop grid={N} ranks={ranks}" in log, "wrong parallel decomposition")
+                require((case/"0.1/alpha.water").is_file(), "missing reconstructed final field")
             initial, metrics = measure(case/"metrics.tsv")
             if shared:
                 samples = consistency(log)

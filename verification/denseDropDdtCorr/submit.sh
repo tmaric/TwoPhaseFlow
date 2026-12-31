@@ -15,11 +15,17 @@ case "$(cat mode)" in
 esac
 account=${SLURM_ACCOUNT:-special00004}
 n=$(cat study/resolution)
-[[ "$n" =~ ^(32|48|64)$ ]]
+wall=24:00:00
+case "$n" in
+    32|48|64) ranks=1 ;;
+    96) [[ "$last" == 1 ]]; ranks=32 ;;
+    128) [[ "$last" == 1 ]]; ranks=64; wall=2-00:00:00 ;;
+    *) exit 2 ;;
+esac
 job="tpf-ddt$n-$(cut -c1-8 revision)"
 cmd=(sbatch --parsable --no-requeue --job-name="$job" --account="$account"
-     --array="0-$last" --nodes=1 --ntasks=1 --cpus-per-task=1 --mem-per-cpu=3600
-     --time=24:00:00 --output=slurm-%A_%a.log study/run.sbatch)
+     --array="0-$last" --nodes=1 --ntasks="$ranks" --cpus-per-task=1 --mem-per-cpu=3600
+     --time="$wall" --output=slurm-%A_%a.log study/run.sbatch)
 cat cases.tsv
 printf '%q ' "${cmd[@]}"
 printf '\n'
