@@ -33,8 +33,12 @@ fi
 if [[ "$state" == off ]]; then args+=(-noDdtCorr); fi
 if (( ranks > 1 )); then
     [[ "$mode" == shared-flux && $(foamDictionary system/decomposeParDict -entry numberOfSubdomains -value) == "$ranks" ]]
+    # OpenMPI's default socket mapping can oversubscribe small pieces
+    # of a Slurm allocation that spans unequally populated sockets.
+    cpus=$(python3 -B "$ROOT/study/pin_rank.py" --list)
     decomposePar >log.decompose 2>&1
-    cmd=(mpirun -np "$ranks" "$FOAM_USER_APPBIN/$solver" -parallel "${args[@]}")
+    cmd=(mpirun --bind-to none -np "$ranks" python3 -B "$ROOT/study/pin_rank.py"
+         "$cpus" "$FOAM_USER_APPBIN/$solver" -parallel "${args[@]}")
 else
     cmd=(srun --ntasks=1 "$FOAM_USER_APPBIN/$solver" "${args[@]}")
 fi

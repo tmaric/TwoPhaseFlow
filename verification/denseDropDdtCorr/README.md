@@ -209,3 +209,18 @@ by shifting the original array by N^3 cells modulo 2 N^3. Compute each
 local slope as log(E_coarse / E_fine) / log(N_fine / N_coarse). Distinguish
 the execution change across N = 64 to 96 and the combined space and time
 refinement when reporting the slopes.
+
+### CPU placement on single-node MPI jobs
+
+The MPI launcher now reads the sorted CPU mask of the Slurm batch step,
+checks that it contains exactly one CPU per task and passes it to all ranks.
+OpenMPI leaves the mask intact. Each process binds itself to the CPU indexed
+by its local rank before executing the solver. The launch record captures
+the allocation and command. This avoids assigning an equal number of ranks
+to sockets with different numbers of available CPUs.
+
+The original fine-grid campaign used revision 53d305a. On 31 December 2026
+at 17:40:26 CET, the two N = 128 tasks in array 60098099 were each pinned
+in place to 64 distinct CPUs within their respective allocations. Both jobs
+continued from their current iterations. No cases were resubmitted and no
+numerical settings changed. The N = 96 runs kept their original placement.

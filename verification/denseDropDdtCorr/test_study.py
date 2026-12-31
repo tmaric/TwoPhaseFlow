@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import prepare
+from pin_rank import target_cpu
 import review
 
 
@@ -118,6 +119,13 @@ class TestStudy(unittest.TestCase):
             for flag in ("--array=0-1", f"--ntasks={ranks}", f"--time={wall}", "--nodes=1"):
                 self.assertIn(flag+" ", plan)
             self.assertFalse((self.root/"submit.intent").exists())
+
+    def test_uneven_allocation(self):
+        cpus = [94, 95, 119, 120, 121, 128, 129, 130]
+        self.assertEqual([target_cpu(cpus, i, 8) for i in range(8)], cpus)
+        for mask, rank in ((cpus[:-1], 0), (cpus[:-1]+[119], 1), (cpus, 8)):
+            with self.assertRaises(ValueError):
+                target_cpu(mask, rank, 8)
 
     def test_batch(self):
         pairs = (prepare.HERE/"cases.tsv").read_text().splitlines()

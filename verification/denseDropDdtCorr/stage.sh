@@ -38,7 +38,7 @@ else
 fi
 cp prepare.py metrics.H environment.sh run.sbatch submit.sh review.py "$ROOT/study/"
 if (( n > 64 )); then
-    cp parallelMetrics.H "$ROOT/study/"
+    cp parallelMetrics.H pin_rank.py "$ROOT/study/"
 fi
 source "$ROOT/study/environment.sh"
 set -eu
