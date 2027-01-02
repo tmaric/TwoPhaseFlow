@@ -23,9 +23,16 @@ case "$n" in
     *) exit 2 ;;
 esac
 job="tpf-ddt$n-$(cut -c1-8 revision)"
+resources=()
+if [[ -f study/pimple ]]; then
+    setting=$(cat study/pimple)
+    [[ "$n" == 64 && "$last" == 1 && "$setting" =~ ^(2x2|3x2)$ ]]
+    job="tpf-ddt64-$setting-$(cut -c1-8 revision)"
+    resources=(--constraint=i03)
+fi
 cmd=(sbatch --parsable --no-requeue --job-name="$job" --account="$account"
      --array="0-$last" --nodes=1 --ntasks="$ranks" --cpus-per-task=1 --mem-per-cpu=3600
-     --time="$wall" --output=slurm-%A_%a.log study/run.sbatch)
+     --time="$wall" "${resources[@]}" --output=slurm-%A_%a.log study/run.sbatch)
 cat cases.tsv
 printf '%q ' "${cmd[@]}"
 printf '\n'

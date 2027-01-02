@@ -127,6 +127,27 @@ class TestStudy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 target_cpu(mask, rank, 8)
 
+    def test_n64_correctors(self):
+        path = self.root/"init"
+        prepare.materialize(path, 64)
+        original = (path/"system/fvSolution").read_text()
+        for setting, count in (("2x2", 2), ("3x2", 3)):
+            text = prepare.with_correctors(original, setting)
+            self.assertEqual(text, original.replace("nCorrectors     5;", "nCorrectors     2;")
+                .replace("nOuterCorrectors 3;", f"nOuterCorrectors {count};"))
+            log = []
+            for j in range(prepare.STEPS*count):
+                log.append(f"rhoConsistency step={j//count+1} outer={j%count+1} maxAbs=0 minRho=1 maxRho=1e6")
+                log.extend(["DICPCG:  Solving for p_rgh, No Iterations 17"]*2)
+            self.assertEqual(len(review.consistency(log, count)), prepare.STEPS*count)
+            self.assertEqual(review.pressure_counts(log, count, 2),
+                             (prepare.STEPS*count*2, prepare.STEPS*count*34))
+            with self.assertRaises(ValueError):
+                review.pressure_counts(log[:-1], count, 2)
+        for setting in ("3x5","2x1","4x2"):
+            with self.assertRaises(ValueError):
+                prepare.with_correctors(original, setting)
+
     def test_batch(self):
         pairs = (prepare.HERE/"cases.tsv").read_text().splitlines()
         self.assertEqual(pairs, [f"{s}\t{v}" for s in prepare.SOLVERS for v in ("on", "off")])

@@ -224,3 +224,29 @@ at 17:40:26 CET, the two N = 128 tasks in array 60098099 were each pinned
 in place to 64 distinct CPUs within their respective allocations. Both jobs
 continued from their current iterations. No cases were resubmitted and no
 numerical settings changed. The N = 96 runs kept their original placement.
+
+### N = 64 PIMPLE sensitivity
+
+Compare the final normalized translated volume fraction error, time and
+PCG work against the original shared-flux 3x5 pair (array 60020762).
+The first count is nOuterCorrectors, the second is nCorrectors.
+Stage two serial pairs in new directories using the verified 3x5 case.
+
+```bash
+bash stage-pimple.sh drop64-pimple-2x2-01 2x2
+bash stage-pimple.sh drop64-pimple-3x2-01 3x2
+```
+
+Staging copies the frozen executable, libraries, initial fields and mesh.
+Only the active corrector counts in system/fvSolution change. Check each
+plan, then follow the existing guarded submission procedure from each
+campaign root. Both pairs request the i03 hardware of the original runs.
+Array indices 0 and 1 enable and disable ddtCorr respectively.
+
+Review with `python3 -B study/review.py .` inside each campaign after both
+tasks finish. Expect 640 steps per task. The 2x2 case has 1280 density
+samples and 2560 pressure solves. The 3x2 case has 1920 and 3840. Match
+ddtCorr within each comparison. Compare 3x5 with 3x2 for inner corrections
+and 3x2 with 2x2 for outer iterations. Count only p_rgh in pressure work.
+Report allocated CPU time and native solver timing separately because the
+runs use shared nodes and the original pair was collected earlier.

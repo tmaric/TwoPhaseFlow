@@ -21,6 +21,23 @@ MPI_GRID = {96: (4,4,2), 128: (4,4,4)}
 STEPS = 10*N
 DT = 0.1/STEPS
 SCHEME = "upwind"
+PIMPLE_FILE = HERE/"pimple"
+PIMPLE = PIMPLE_FILE.read_text().strip() if PIMPLE_FILE.is_file() else "3x5"
+if PIMPLE not in ("3x5", "2x2", "3x2") or (PIMPLE != "3x5" and N != 64):
+    raise ValueError(f"unsupported N={N}, PIMPLE={PIMPLE}")
+OUTER, INNER = map(int, PIMPLE.split("x"))
+
+
+def with_correctors(text, setting):
+    """Change only the active 3x5 counts in the frozen N64 dictionary."""
+    if setting not in ("2x2", "3x2"):
+        raise ValueError(setting)
+    for key, old, new in zip(("nOuterCorrectors", "nCorrectors"), "35", setting.split("x")):
+        pattern = rf"(?m)^(\s*{key}\s+){old}(\s*;)"
+        text, count = re.subn(pattern, lambda m: m[1]+new+m[2], text)
+        if count != 1:
+            raise ValueError(f"expected exactly one {key} {old}")
+    return text
 
 
 def git(*args):

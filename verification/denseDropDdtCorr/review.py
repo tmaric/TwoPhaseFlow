@@ -4,7 +4,7 @@ import hashlib
 import math
 from pathlib import Path
 import sys
-from prepare import N, DT, STEPS
+from prepare import N, DT, STEPS, OUTER, INNER, PIMPLE, with_correctors
 
 # Measured once on the frozen NewU template with setAlphaField v2512.
 INITIAL_VOLUME = {32: 0.01377942046692934, 48: 0.01397343424218111, 64: 0.01404666472617781,
@@ -59,28 +59,45 @@ def measure(path):
     }
 
 
-def consistency(log):
-    """Check all three outer iterations of each Euler step before the reset."""
+def consistency(log, passes=OUTER):
+    """Check all requested outer iterations of each Euler step before the reset."""
     rows = []
     for line in log:
         if not line.startswith("rhoConsistency "):
             continue
         fields = dict(pair.split("=", 1) for pair in line.split()[1:])
         step, outer = int(fields["step"]), int(fields["outer"])
-        require((step, outer) == (len(rows)//3+1, len(rows)%3+1),
+        require((step, outer) == (len(rows)//passes+1, len(rows)%passes+1),
                 f"unexpected density sample at step {step}, outer {outer}")
         error, low, high = (float(fields[k]) for k in ("maxAbs", "minRho", "maxRho"))
         require(all(math.isfinite(x) for x in (error, low, high)) and error >= 0 and low <= high,
                 f"invalid density sample at step {step}, outer {outer}")
         rows.append((step, outer, error, low, high))
-    require(len(rows) == 3*STEPS, f"found {len(rows)} density samples, expected {3*STEPS}")
+    require(len(rows) == passes*STEPS, f"found {len(rows)} density samples, expected {passes*STEPS}")
     return rows
+
+
+def pressure_counts(log, outer=OUTER, inner=INNER):
+    """Verify each pressure block and total PCG work, excluding startup pcorr."""
+    blocks = []
+    for line in log:
+        if line.startswith("rhoConsistency "):
+            blocks.append([])
+        elif "Solving for p_rgh," in line:
+            require(blocks and line.startswith("DICPCG:"), "unexpected pressure solver")
+            blocks[-1].append(int(line.rsplit("No Iterations ", 1)[1]))
+    require(len(blocks) == outer*STEPS and all(len(b) == inner for b in blocks),
+            "incorrect pressure corrector count")
+    return len(blocks)*inner, sum(map(sum, blocks))
 
 
 def review(root):
     verify(root, "manifest.sha256")
     verify(root, "frozen.sha256")
     shared = (root/"mode").exists() and (root/"mode").read_text().strip() == "shared-flux"
+    if PIMPLE != "3x5":
+        expected = with_correctors((root/"study/fvSolution.3x5").read_text(), PIMPLE)
+        require((root/"initial/system/fvSolution").read_text() == expected, "PIMPLE mismatch")
     pairs = {}
     failed = False
     for line in (root/"cases.tsv").read_text().splitlines():
@@ -101,6 +118,8 @@ def review(root):
             initial, metrics = measure(case/"metrics.tsv")
             if shared:
                 samples = consistency(log)
+                if PIMPLE != "3x5":
+                    metrics["pressureSolves"], metrics["pcgIterations"] = pressure_counts(log)
                 metrics.update(
                     rhoMaxAbs=max(row[2] for row in samples),
                     rhoMin=min(row[3] for row in samples),
